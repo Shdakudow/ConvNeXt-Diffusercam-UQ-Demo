@@ -76,6 +76,40 @@ function smoothMap(values, sigma, width, height) {
   return result;
 }
 
+function spearmanCorr(a, b) {
+  const n = a.length;
+  const rank = arr => {
+    const idx = Array.from({length: n}, (_, i) => i).sort((x, y) => arr[x] - arr[y]);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) r[idx[i]] = i;
+    return r;
+  };
+  const rA = rank(a), rB = rank(b), m = (n - 1) / 2;
+  let num = 0, dA = 0, dB = 0;
+  for (let i = 0; i < n; i++) {
+    const ea = rA[i] - m, eb = rB[i] - m;
+    num += ea * eb; dA += ea * ea; dB += eb * eb;
+  }
+  return num / Math.sqrt(dA * dB);
+}
+
+function computeAUSE(error, width) {
+  const n = error.length;
+  const idxU = Array.from({length: n}, (_, i) => i).sort((a, b) => width[b] - width[a]);
+  const idxO = Array.from({length: n}, (_, i) => i).sort((a, b) => error[b] - error[a]);
+  const steps = 100;
+  let sArea = 0, oArea = 0, sPrev = 0, oPrev = 0;
+  for (let s = 0; s <= steps; s++) {
+    const keep = Math.max(1, Math.floor(n * (1 - s / steps)));
+    let sSum = 0, oSum = 0;
+    for (let i = n - keep; i < n; i++) { sSum += error[idxU[i]]; oSum += error[idxO[i]]; }
+    const sMean = sSum / keep, oMean = oSum / keep;
+    if (s > 0) { sArea += (sPrev + sMean) / 2; oArea += (oPrev + oMean) / 2; }
+    sPrev = sMean; oPrev = oMean;
+  }
+  return (sArea - oArea) / steps;
+}
+
 function widthKey(model, kind, ex) {
   ex ??= example;
   return kind === "width" && model === ex.models.qutcc && !$("#signedWidth").checked
@@ -101,19 +135,43 @@ function rawMap(model, kind, ex) {
   return values;
 }
 
+function medianFilter(arr, width, height) {
+  const out = new Float32Array(arr.length);
+  const buf = new Float32Array(100);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let n = 0;
+      for (let dy = -5; dy <= 4; dy++)
+        for (let dx = -5; dx <= 4; dx++) {
+          buf[n++] = arr[Math.max(0, Math.min(height - 1, y + dy)) * width + Math.max(0, Math.min(width - 1, x + dx))];
+        }
+      buf.subarray(0, 100).sort();
+      out[y * width + x] = buf[50];
+    }
+  }
+  return out;
+}
+
 function displayMap(model, kind, ex, blurEl) {
   ex ??= example;
   const raw = rawMap(model, kind, ex);
   const sigma = Number((blurEl ?? $("#blur")).value);
-  if (!sigma) return raw;
+  const median = document.getElementById("medianFilter")?.checked;
+  if (!sigma && !median) return raw;
+  const cacheKey = `${median ? "m" : ""}${sigma}`;
   model.smoothed ??= {};
-  model.smoothed[sigma] ??= {};
-  return model.smoothed[sigma][widthKey(model, kind, ex)] ??= smoothMap(raw, sigma, ex.width, ex.height);
+  model.smoothed[cacheKey] ??= {};
+  const wk = widthKey(model, kind, ex);
+  if (model.smoothed[cacheKey][wk]) return model.smoothed[cacheKey][wk];
+  let arr = median ? medianFilter(raw, ex.width, ex.height) : raw;
+  if (sigma) arr = smoothMap(arr, sigma, ex.width, ex.height);
+  return model.smoothed[cacheKey][wk] = arr;
 }
 
-function paint(canvas, kind, model, pctx) {
+function paint(canvas, kind, model, pctx, scale = 1) {
   const ex = pctx?.ex ?? example;
   const blurEl = pctx?.blurEl ?? null;
+  const thresholdEl = pctx?.thresholdEl ?? document.getElementById("widthThreshold");
   const inspectorEl = pctx?.inspectorEl ?? $("#pixelInspector");
   const pt = pctx?.pt ?? point;
   const { width: w, height: h } = ex, N = w * h;
@@ -127,10 +185,12 @@ function paint(canvas, kind, model, pctx) {
   else arr = ex.models[model][kind];
   const markCrossing = kind === "width" && model === "qutcc" && $("#signedWidth").checked;
   const qModel = ex.models.qutcc;
+  const threshold = kind === "width" ? Number(thresholdEl?.value ?? 0) : 0;
   for (let i = 0; i < N; i++) {
     let rgb;
     if (kind === "error" || kind === "width") {
-      rgb = heat(arr[i]);
+      const v = arr[i] / scale;
+      rgb = (threshold > 0 && v < threshold) ? [0, 0, 0] : heat(v);
       if (markCrossing && (qModel.lower[i] > qModel.upper[i] ||
           qModel.lower[N+i] > qModel.upper[N+i] || qModel.lower[2*N+i] > qModel.upper[2*N+i]))
         rgb = [227,32,201];
@@ -182,12 +242,49 @@ function renderPixel() {
   }).join("");
 }
 
+function methodScale(method) {
+  const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
+  const m = example?.models[method];
+  if (!m) return 1e-9;
+  return Math.max(1e-9, arrMax(displayMap(m, "error")), arrMax(displayMap(m, "width")));
+}
+
+function mirflickrScale() {
+  const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
+  const exclude = document.getElementById("excludeEnsemble")?.checked;
+  let s = 1e-9;
+  for (const method of METHODS) {
+    if (exclude && method === "deepensemble") continue;
+    const m = example?.models[method];
+    if (!m) continue;
+    s = Math.max(s, arrMax(displayMap(m, "error")), arrMax(displayMap(m, "width")));
+  }
+  return s;
+}
+
 function drawImages() {
   if (!example) return;
+  const indiv = document.getElementById("individualScale")?.checked;
+  const sharedScale = indiv ? null : mirflickrScale();
+  const eEl = document.getElementById("scaleE");
+  const wEl = document.getElementById("scaleW");
+  if (eEl) eEl.textContent = indiv ? "per-model" : sharedScale.toFixed(3);
+  if (wEl) wEl.textContent = indiv ? "per-model" : sharedScale.toFixed(3);
   paint($("#measurement"), "measurement");
   paint($("#target"), "target");
+  const scales = indiv ? Object.fromEntries(METHODS.map(m => [m, methodScale(m)])) : null;
   for (const c of document.querySelectorAll("#matrix canvas"))
-    paint(c, c.dataset.kind, c.dataset.method);
+    paint(c, c.dataset.kind, c.dataset.method, null, indiv ? scales[c.dataset.method] : sharedScale);
+  for (const method of METHODS) {
+    const barEl = document.getElementById(`indiv-scale-${method}`);
+    if (!barEl) continue;
+    if (indiv && example?.models[method]) {
+      barEl.style.display = "";
+      barEl.querySelector(".indiv-scale-val").textContent = scales[method].toFixed(3);
+    } else {
+      barEl.style.display = "none";
+    }
+  }
   renderPixel();
 }
 
@@ -209,11 +306,15 @@ function renderExample() {
       const mean = widths.reduce((sum, width) => sum + width, 0) / widths.length;
       widthLabel = `<small class="mean-width" title="Mean width across all pixels and RGB channels">Mean width ${mean.toFixed(4)}</small>`;
       const { ssim, psnr, lpips } = data.scenes[index].metrics[method];
-      widthLabel += `<small class="mean-width">SSIM ${ssim.toFixed(4)}</small>
-        <small class="mean-width">PSNR ${psnr.toFixed(2)} dB</small>
-        <small class="mean-width">LPIPS ${lpips.toFixed(4)}</small>`;
+      m._spearman ??= spearmanCorr(rawMap(m, "error"), rawMap(m, "absoluteWidth"));
+      m._ause ??= computeAUSE(rawMap(m, "error"), rawMap(m, "absoluteWidth"));
+      widthLabel += `<small class="mean-width">SSIM ${ssim.toFixed(4)}</small>` +
+        `<small class="mean-width">PSNR ${psnr.toFixed(2)} dB</small>` +
+        `<small class="mean-width">LPIPS ${lpips.toFixed(4)}</small>` +
+        `<small class="mean-width metric-gap">Spearman ${m._spearman.toFixed(4)}</small>` +
+        `<small class="mean-width">AUSE ${m._ause.toFixed(4)}</small>`;
     }
-    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}</div>`;
+    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
     if (!m) {
       html += `<div class="method-row">${nameDiv}<p class="pending-method">Inference pending.</p></div>`;
       continue;
@@ -277,6 +378,7 @@ function initWGTPictures() {
         <div class="wgt-method-header">
           <span class="wgt-method-name" style="color:${COLORS[method]}">${NAMES[method]}</span>
           <span class="wgt-avg-width">(avg width: N/A)</span>
+          <span class="wgt-max-width" style="display:none"></span>
         </div>
         <div class="wgt-pair">
           <figure><figcaption>Reconstruction</figcaption><canvas data-kind="prediction" data-method="${method}" width="480" height="270"></canvas></figure>
@@ -305,6 +407,7 @@ function initVideoLayout() {
           <div class="wgt-method-header">
             <span class="wgt-method-name" style="color:${COLORS[method]}">${NAMES[method]}</span>
             <span class="wgt-avg-width">(avg width: N/A)</span>
+            <span class="wgt-max-width" style="display:none"></span>
           </div>
           <div class="wgt-pair">
             <figure><figcaption>Reconstruction</figcaption><canvas data-kind="prediction" data-method="${method}" width="480" height="270"></canvas></figure>
@@ -337,11 +440,7 @@ function initVideoLayout() {
     $("#random").onclick = () => { index = Math.floor(Math.random() * data.scenes.length); $("#example").value = index; loadExample(); };
     $("#channel").onchange = renderPixel;
     $("#pixelInspector").ontoggle = drawImages;
-    $("#blur").onchange = () => {
-      if (example)
-        for (const canvas of document.querySelectorAll('#matrix [data-kind="width"], #matrix [data-kind="error"]'))
-          paint(canvas, canvas.dataset.kind, canvas.dataset.method);
-    };
+    $("#blur").onchange = () => { if (example) drawImages(); };
     $("#showBounds").onclick = () => { const on = $("#matrix").classList.toggle("show-bounds"); $("#showBounds").setAttribute("aria-expanded", on); $("#showBounds").textContent = on ? "Hide bounds" : "Show bounds"; };
 
     function rememberTab(key, value) {
@@ -349,6 +448,17 @@ function initVideoLayout() {
       url.searchParams.set(key, value);
       history.replaceState(history.state, "", url);
     }
+
+    // Dataset tab switching
+    document.querySelectorAll(".dataset-tab").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".dataset-tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".dataset-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("dataset-" + btn.dataset.dataset).classList.add("active");
+        rememberTab("dataset", btn.dataset.dataset);
+      };
+    });
 
     // Page tab switching
     document.querySelectorAll(".page-tab").forEach(btn => {
@@ -388,6 +498,18 @@ function initVideoLayout() {
     initWGTPictures();
     initVideoLayout();
     initUnpaired();
+    document.getElementById("excludeEnsemble").addEventListener("change", () => {
+      if (example) drawImages();
+    });
+    document.getElementById("medianFilter")?.addEventListener("change", () => {
+      if (example) drawImages();
+    });
+    document.getElementById("individualScale")?.addEventListener("change", () => {
+      if (example) drawImages();
+    });
+    document.getElementById("widthThreshold")?.addEventListener("change", () => {
+      if (example) drawImages();
+    });
     $("#signedWidth").addEventListener("change", () => {
       const formula = $("#signedWidth").checked ? "upper − lower" : "|upper − lower|";
       $("#widthFormula").textContent = formula;
@@ -395,7 +517,7 @@ function initVideoLayout() {
       if (dcFormula) dcFormula.textContent = formula;
       if (example) renderExample();
     });
-    for (const key of ["subtab", "tab"]) {
+    for (const key of ["dataset", "subtab", "tab"]) {
       const saved = params.get(key);
       if (saved) Array.from(document.querySelectorAll(`[data-${key}]`))
         .find(button => button.dataset[key] === saved)?.click();
