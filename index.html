@@ -41,7 +41,6 @@
 <nav class="page-tabs" role="tablist">
   <button class="page-tab active" role="tab" data-tab="tab-with-gt">With ground truth</button>
   <button class="page-tab" role="tab" data-tab="tab-without-gt">W/o ground truth</button>
-  <button class="page-tab" role="tab" data-tab="tab-diffusercam">Parallel Lensless Dataset by Berkeley</button>
 </nav>
 
 <div id="tab-with-gt" class="tab-panel active">
@@ -156,7 +155,10 @@
   </div>
 </div><!-- #tab-without-gt -->
 
-<div id="tab-diffusercam" class="tab-panel">
+</div><!-- #dataset-mirflickr -->
+
+<div id="dataset-pld" class="dataset-panel">
+<p class="split-info">Train 60,000 · Val 5,000 · Test 5,000 · Calibration 2,048</p>
 <p>Im2im reconstructions of held-out scenes from the Parallel Lensless Dataset by Berkeley. Bounds use K-RCPS calibration. <span id="dc-calibration-result"></span></p>
 <nav class="controls">
   <label>Objects <select id="dc-example"></select></label>
@@ -208,8 +210,9 @@
     </div>
   </details>
 </section>
-</div><!-- #tab-diffusercam -->
+</div><!-- #dataset-pld -->
+
 </main>
-<footer>MIRFLICKR · QUTCC / Im2im / Deep ensemble / MC dropout</footer>
+<footer>MIRFLICKR · Parallel Lensless Dataset · QUTCC / Im2im / Deep ensemble / MC dropout</footer>
 </body>
 </html>
