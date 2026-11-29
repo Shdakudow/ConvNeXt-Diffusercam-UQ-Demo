@@ -9,7 +9,6 @@ const DC_EXPORT_VERSION = {};
 const DC_CTX = {
   get ex() { return dcExample; },
   get blurEl() { return document.getElementById("dc-blur"); },
-  get thresholdEl() { return document.getElementById("dc-threshold"); },
   get inspectorEl() { return document.getElementById("dc-pixelInspector"); },
   get pt() { return dcPoint; },
   onPixelClick(canvas) {
@@ -31,49 +30,12 @@ function dcControls(disabled) {
     document.getElementById(id).disabled = disabled;
 }
 
-function dcSharedScale() {
-  const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
-  const exclude = document.getElementById("excludeEnsemble")?.checked;
-  let s = 1e-9;
-  for (const method of dcData.models) {
-    if (exclude && method === "deepensemble") continue;
-    const m = dcExample?.models[method];
-    if (!m) continue;
-    s = Math.max(s, arrMax(displayMap(m, "error", dcExample, DC_CTX.blurEl)), arrMax(displayMap(m, "width", dcExample, DC_CTX.blurEl)));
-  }
-  return s;
-}
-
-function dcMethodScale(method) {
-  const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
-  const m = dcExample?.models[method];
-  if (!m) return 1e-9;
-  return Math.max(1e-9, arrMax(displayMap(m, "error", dcExample, DC_CTX.blurEl)), arrMax(displayMap(m, "width", dcExample, DC_CTX.blurEl)));
-}
-
 function dcDrawImages() {
   if (!dcExample) return;
-  const indiv = document.getElementById("individualScale")?.checked;
-  const sharedScale = indiv ? null : dcSharedScale();
-  const eEl = document.getElementById("dc-scaleE");
-  const wEl = document.getElementById("dc-scaleW");
-  if (eEl) eEl.textContent = indiv ? "per-model" : sharedScale.toFixed(3);
-  if (wEl) wEl.textContent = indiv ? "per-model" : sharedScale.toFixed(3);
   paint(document.getElementById("dc-measurement"), "measurement", null, DC_CTX);
   paint(document.getElementById("dc-target"), "target", null, DC_CTX);
-  const scales = indiv ? Object.fromEntries(dcData.models.map(m => [m, dcMethodScale(m)])) : null;
   for (const c of document.querySelectorAll("#dc-matrix canvas"))
-    paint(c, c.dataset.kind, c.dataset.method, DC_CTX, indiv ? scales[c.dataset.method] : sharedScale);
-  for (const method of dcData.models) {
-    const barEl = document.getElementById(`dc-indiv-scale-${method}`);
-    if (!barEl) continue;
-    if (indiv && dcExample?.models[method]) {
-      barEl.style.display = "";
-      barEl.querySelector(".indiv-scale-val").textContent = scales[method].toFixed(3);
-    } else {
-      barEl.style.display = "none";
-    }
-  }
+    paint(c, c.dataset.kind, c.dataset.method, DC_CTX);
   dcRenderPixel();
 }
 
@@ -120,12 +82,8 @@ function dcRenderExample() {
         `<small class="mean-width">SSIM ${metrics.ssim.toFixed(4)}</small>` +
         `<small class="mean-width">PSNR ${metrics.psnr.toFixed(2)} dB</small>` +
         `<small class="mean-width">LPIPS ${metrics.lpips.toFixed(4)}</small>`;
-      m._spearman ??= spearmanCorr(rawMap(m, "error", dcExample), rawMap(m, "absoluteWidth", dcExample));
-      m._ause ??= computeAUSE(rawMap(m, "error", dcExample), rawMap(m, "absoluteWidth", dcExample));
-      widthLabel += `<small class="mean-width metric-gap">Spearman ${m._spearman.toFixed(4)}</small>` +
-        `<small class="mean-width">AUSE ${m._ause.toFixed(4)}</small>`;
     }
-    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="dc-indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
+    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}</div>`;
     if (!m) {
       html += `<div class="method-row">${nameDiv}<p class="pending-method">Inference pending.</p></div>`;
       continue;
@@ -206,19 +164,11 @@ async function dcLoadExample() {
     document.getElementById("dc-random").onclick = () => { dcIndex = Math.floor(Math.random() * dcData.scenes.length); dcSel.value = dcIndex; dcLoadExample(); };
     document.getElementById("dc-channel").onchange = dcRenderPixel;
     document.getElementById("dc-pixelInspector").ontoggle = dcDrawImages;
-    document.getElementById("dc-blur").onchange = () => { if (dcExample) dcDrawImages(); };
-    document.getElementById("excludeEnsemble")?.addEventListener("change", () => {
-      if (dcExample) dcDrawImages();
-    });
-    document.getElementById("medianFilter")?.addEventListener("change", () => {
-      if (dcExample) dcDrawImages();
-    });
-    document.getElementById("individualScale")?.addEventListener("change", () => {
-      if (dcExample) dcDrawImages();
-    });
-    document.getElementById("dc-threshold")?.addEventListener("change", () => {
-      if (dcExample) dcDrawImages();
-    });
+    document.getElementById("dc-blur").onchange = () => {
+      if (dcExample)
+        for (const c of document.querySelectorAll('#dc-matrix [data-kind="width"], #dc-matrix [data-kind="error"]'))
+          paint(c, c.dataset.kind, c.dataset.method, DC_CTX);
+    };
     document.getElementById("dc-showBounds").onclick = () => {
       const on = document.getElementById("dc-matrix").classList.toggle("show-bounds");
       document.getElementById("dc-showBounds").setAttribute("aria-expanded", on);
@@ -227,8 +177,8 @@ async function dcLoadExample() {
     const loadOnOpen = () => {
       if (!dcExample && !dcBusy) dcLoadExample();
     };
-    document.querySelector('[data-dataset="pld"]').addEventListener("click", loadOnOpen);
-    if (document.getElementById("dataset-pld").classList.contains("active")) loadOnOpen();
+    document.querySelector('[data-tab="tab-diffusercam"]').addEventListener("click", loadOnOpen);
+    if (document.getElementById("tab-diffusercam").classList.contains("active")) loadOnOpen();
   } catch (e) {
     document.getElementById("dc-status").textContent = "Could not load Parallel Lensless Dataset results: " + e.message;
     console.error(e);

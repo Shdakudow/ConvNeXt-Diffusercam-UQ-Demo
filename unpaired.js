@@ -6,10 +6,7 @@ function initUnpaired() {
   const videos = document.querySelector("#wgt-video");
   const capture = pictures.querySelector("#capture-select");
   const nextPicture = pictures.querySelector("#capture-next");
-  const pictSigma = pictures.querySelector("#wgt-blur");
-  const pictThreshold = pictures.querySelector("#wgt-threshold");
-  const vidBlur = videos.querySelector("#vid-blur");
-  const vidThreshold = videos.querySelector("#vid-threshold");
+  const sigma = pictures.querySelector("#wgt-blur");
   const sequence = videos.querySelector("#sequence-select");
   const nextVideo = videos.querySelector("#sequence-next");
   const play = videos.querySelector("#vid-play");
@@ -18,15 +15,13 @@ function initUnpaired() {
   const pictureStatus = pictures.querySelector("[role=status]");
   const videoStatus = videos.querySelector("[role=status]");
   const signed = document.querySelector("#signedWidth");
-  const excludeEnsemble = document.querySelector("#excludeEnsemble");
-  const indivScaleEl = document.querySelector("#individualScale");
-  const medianEl = document.querySelector("#medianFilter");
+  let redrawVideo, stills, player, pictureRequest = 0, videoRequest = 0;
 
-  let redrawVideo, stills, player, currentVideoMeta = null, pictureRequest = 0, videoRequest = 0;
-  let videoWidthsData = null; // model → Float32Array[n_frames * H * W], or null
-  const stillsRawCache = new Map();
-
-  // --- helpers ---
+  async function manifest(name) {
+    const response = await fetch(base + "/" + name + ".json?v=q-width-1");
+    if (!response.ok) throw Error("Could not load " + name);
+    return response.json();
+  }
 
   function meanWidth(meta, index, modelIdx) {
     return meta.models[modelIdx] === "qutcc" && !signed.checked
@@ -41,131 +36,6 @@ function initUnpaired() {
     });
   }
 
-  async function manifest(name) {
-    const response = await fetch(base + "/" + name + ".json?v=q-width-1");
-    if (!response.ok) throw Error("Could not load " + name);
-    return response.json();
-  }
-
-  // --- video scale ---
-
-  function vidModelMax(model, mi) {
-    const meta = currentVideoMeta;
-    if (videoWidthsData?.[model]) {
-      const arr = videoWidthsData[model];
-      let max = 0;
-      if (model === "qutcc" && !signed.checked) {
-        for (let i = 0; i < arr.length; i++) { const v = Math.abs(arr[i]); if (v > max) max = v; }
-      } else {
-        for (let i = 0; i < arr.length; i++) { if (arr[i] > max) max = arr[i]; }
-      }
-      return max;
-    }
-    // Fallback: manifest mean widths
-    return Math.max(...meta.widths.map((w, f) =>
-      model === "qutcc" && !signed.checked ? (meta.qutccAbsWidths?.[f] ?? w[mi]) : w[mi]
-    ));
-  }
-
-  function updateVideoScale() {
-    if (!currentVideoMeta) return;
-    const meta = currentVideoMeta;
-    const indiv = indivScaleEl?.checked;
-    const scaleEl = videos.querySelector("#vid-scale-max");
-
-    if (indiv) {
-      if (scaleEl) scaleEl.textContent = "per-model";
-      meta.models.forEach((model, mi) => {
-        const maxW = vidModelMax(model, mi);
-        videos.querySelectorAll("#vid-layout .wgt-method").forEach(card => {
-          if (card.querySelector("[data-method]")?.dataset.method !== model) return;
-          const el = card.querySelector(".wgt-max-width");
-          if (el) { el.style.display = ""; el.textContent = `Max width (all frames) ${maxW.toFixed(4)}`; }
-        });
-      });
-    } else {
-      let globalMax = 0;
-      currentVideoMeta.models.forEach((model, mi) => {
-        if (excludeEnsemble?.checked && model === "deepensemble") return;
-        globalMax = Math.max(globalMax, vidModelMax(model, mi));
-      });
-      if (scaleEl) scaleEl.textContent = globalMax.toFixed(4);
-      videos.querySelectorAll("#vid-layout .wgt-max-width").forEach(el => {
-        el.style.display = "none"; el.textContent = "";
-      });
-    }
-  }
-
-  // --- stills raw rendering ---
-
-  async function tryRawStills(name) {
-    if (stillsRawCache.has(name)) return stillsRawCache.get(name);
-    try {
-      const loaded = await Promise.all(stills.models.map(m =>
-        unpack(`${base}/stills/${name}/${m}.bin.gz`)
-      ));
-      const shape = loaded[0].arrays.find(d => d.name === "lower").shape;
-      const item = {
-        width: shape[2], height: shape[1],
-        measurement: loaded[0].measurement,
-        models: Object.fromEntries(stills.models.map((m, i) => [m, loaded[i]])),
-      };
-      stillsRawCache.set(name, item);
-      return item;
-    } catch {
-      stillsRawCache.set(name, null);
-      return null;
-    }
-  }
-
-  function wgtPictureScale(item) {
-    const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
-    const excl = excludeEnsemble?.checked;
-    let s = 1e-9;
-    for (const method of stills.models) {
-      if (excl && method === "deepensemble") continue;
-      const m = item.models[method];
-      if (!m) continue;
-      s = Math.max(s, arrMax(displayMap(m, "width", item, pictSigma)));
-    }
-    return s;
-  }
-
-  function renderRawStills(item) {
-    const pctx = {
-      get ex() { return item; },
-      get blurEl() { return pictSigma; },
-      get thresholdEl() { return pictThreshold; },
-      get inspectorEl() { return { open: false }; },
-      get pt() { return { x: 0, y: 0 }; },
-      onPixelClick(canvas) { return null; },
-    };
-
-    paint(pictures.querySelector("#wgt-measurement"), "measurement", null, pctx);
-
-    const indiv = indivScaleEl?.checked;
-    const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
-    const sharedScale = indiv ? null : wgtPictureScale(item);
-
-    pictures.querySelectorAll(".wgt-method").forEach(card => {
-      const method = card.querySelector("[data-method]")?.dataset.method;
-      if (!method || !item.models[method]) return;
-      const scale = indiv
-        ? Math.max(1e-9, arrMax(displayMap(item.models[method], "width", item, pictSigma)))
-        : sharedScale;
-      card.querySelectorAll("canvas[data-kind]").forEach(canvas => {
-        paint(canvas, canvas.dataset.kind, canvas.dataset.method, pctx, scale);
-      });
-      const maxEl = card.querySelector(".wgt-max-width");
-      if (maxEl) {
-        if (indiv) { maxEl.style.display = ""; maxEl.textContent = `Scale ${scale.toFixed(4)}`; }
-        else { maxEl.style.display = "none"; maxEl.textContent = ""; }
-      }
-    });
-  }
-
-  // --- showPicture ---
-
   async function showPicture() {
     const request = ++pictureRequest;
     pictureStatus.textContent = "Loading picture…";
@@ -174,40 +44,24 @@ function initUnpaired() {
         const meta = await manifest("stills");
         if (request !== pictureRequest) return;
         stills = meta;
-        capture.replaceChildren(...meta.names.map(n => new Option(n.replaceAll("_", " "), n)));
+        capture.replaceChildren(...meta.names.map(n => new Option(n.replaceAll("_"," "), n)));
         nextPicture.disabled = capture.length < 2;
       }
       const name = capture.value;
-
-      const rawItem = await tryRawStills(name);
+      const folder = base + "/stills/" + name + "/";
+      const canvases = [...pictures.querySelectorAll("canvas")];
+      const images = await Promise.all(canvases.map(async canvas => {
+        const {method, kind} = canvas.dataset;
+        const prefix = method === "qutcc" && !signed.checked ? "abs-width-" : "width-";
+        const key = kind === "width" ? prefix + sigma.value : kind;
+        const modelFolder = method === "deepensemble" ? "ensemble" : method;
+        const image = new Image();
+        image.src = folder + (method ? modelFolder + "/" + key + ".png" : "input.png");
+        await image.decode();
+        return image;
+      }));
       if (request !== pictureRequest) return;
-
-      if (rawItem) {
-        renderRawStills(rawItem);
-      } else {
-        const folder = base + "/stills/" + name + "/";
-        const availSigmas = [0, 1, 1.5, 2, 2.5];
-        const sigmaVal = Number(pictSigma.value);
-        const effSigma = availSigmas.reduce((p, c) =>
-          Math.abs(c - sigmaVal) < Math.abs(p - sigmaVal) ? c : p);
-        const canvases = [...pictures.querySelectorAll("canvas")];
-        const images = await Promise.all(canvases.map(async canvas => {
-          const { method, kind } = canvas.dataset;
-          const prefix = method === "qutcc" && !signed.checked ? "abs-width-" : "width-";
-          const key = kind === "width" ? prefix + effSigma : kind;
-          const modelFolder = method === "deepensemble" ? "ensemble" : method;
-          const image = new Image();
-          image.src = folder + (method ? modelFolder + "/" + key + ".png" : "input.png");
-          await image.decode();
-          return image;
-        }));
-        if (request !== pictureRequest) return;
-        canvases.forEach((c, i) => c.getContext("2d").drawImage(images[i], 0, 0));
-        pictures.querySelectorAll(".wgt-max-width").forEach(el => {
-          el.style.display = "none"; el.textContent = "";
-        });
-      }
-
+      canvases.forEach((c,i) => c.getContext("2d").drawImage(images[i],0,0));
       showWidths(pictures, stills, stills.names.indexOf(name));
       pictureStatus.textContent = "";
     } catch (error) {
@@ -215,47 +69,8 @@ function initUnpaired() {
     }
   }
 
-  // --- raw video width canvas rendering ---
-
-  function renderRawVideoWidthCanvas(canvas, model, frameIdx, W, H, scale) {
-    const rawArr = videoWidthsData?.[model];
-    if (!rawArr) return false;
-    const N = W * H;
-    let frame = rawArr.subarray(frameIdx * N, (frameIdx + 1) * N);
-
-    // QUTCC unsigned: abs value of each pixel
-    if (model === "qutcc" && !signed.checked) {
-      const absFrame = new Float32Array(N);
-      for (let i = 0; i < N; i++) absFrame[i] = Math.abs(frame[i]);
-      frame = absFrame;
-    }
-
-    if (medianEl?.checked) frame = medianFilter(frame, W, H);
-
-    const sigma = Number(vidBlur?.value ?? 0);
-    if (sigma > 0) frame = smoothMap(frame, sigma, W, H);
-
-    const threshold = Number(vidThreshold?.value ?? 0);
-    const ctx = canvas.getContext("2d");
-    const imageData = ctx.createImageData(W, H);
-    const data = imageData.data;
-    for (let i = 0; i < N; i++) {
-      const v = scale > 0 ? frame[i] / scale : 0;
-      const [r, g, b] = (threshold > 0 && v < threshold) ? [0, 0, 0] : heat(v);
-      data[4 * i]     = Math.round(r * 255);
-      data[4 * i + 1] = Math.round(g * 255);
-      data[4 * i + 2] = Math.round(b * 255);
-      data[4 * i + 3] = 255;
-    }
-    ctx.putImageData(imageData, 0, 0);
-    return true;
-  }
-
-  // --- showVideo ---
-
   async function showVideo() {
     const request = ++videoRequest;
-    videoWidthsData = null;
     if (player) {
       player.pause();
       player.removeAttribute("src");
@@ -272,69 +87,37 @@ function initUnpaired() {
       const id = sequence.value;
       const meta = await manifest(id);
       if (request !== videoRequest) return;
-      currentVideoMeta = meta;
-      updateVideoScale();
-
-      // Load raw per-frame width data per model (non-blocking; updates display as each arrives)
-      meta.models.forEach(async m => {
-        try {
-          const d = await unpack(`${base}/${id}/${m}_widths.bin.gz`);
-          if (request !== videoRequest) return;
-          if (!videoWidthsData) videoWidthsData = {};
-          videoWidthsData[m] = d.widths;
-          updateVideoScale();
-          redrawVideo?.();
-        } catch {}
-      });
-
       const tiles = [...videos.querySelectorAll("canvas")].map(canvas => {
-        const { method, kind } = canvas.dataset;
-        const column = method ? ["prediction", "width", "upper", "lower"].indexOf(kind) : 0;
+        const {method,kind} = canvas.dataset;
+        const column = method ? ["prediction","width","upper","lower"].indexOf(kind) : 0;
         const row = method ? meta.models.indexOf(method) + 1 : 0;
-        return { ctx: canvas.getContext("2d"), x: 480 * column, y: 270 * row, canvas };
+        return {ctx:canvas.getContext("2d"), x:480*column, y:270*row, canvas};
       });
+      // Cache label nodes once so draw() never queries the DOM.
       const widthNodes = [...videos.querySelectorAll("#vid-layout .wgt-method")].map(card => ({
         node: card.querySelector(".wgt-avg-width"),
         modelIdx: meta.models.indexOf(card.querySelector("[data-method]").dataset.method),
       }));
-
-      function getVideoScale(model, mi) {
-        if (indivScaleEl?.checked) return Math.max(1e-9, vidModelMax(model, mi));
-        let globalMax = 1e-9;
-        meta.models.forEach((m, i) => {
-          if (excludeEnsemble?.checked && m === "deepensemble") return;
-          globalMax = Math.max(globalMax, vidModelMax(m, i));
-        });
-        return globalMax;
-      }
-
       function draw(time) {
         if (request !== videoRequest || video.readyState < 2) return;
-        const frame = Math.min(meta.names.length - 1, Math.floor(time * meta.fps + 0.0001));
-        tiles.forEach(({ ctx, x, y, canvas }) => {
+        const frame = Math.min(meta.names.length-1, Math.floor(time*meta.fps + 0.0001));
+        // Skip canvases hidden by display:none (bound-figures when toggle is off).
+        tiles.forEach(({ctx,x,y,canvas}) => {
           if (canvas.offsetParent === null) return;
-          const { method, kind } = canvas.dataset;
-          if (kind === "width" && method) {
-            const mi = meta.models.indexOf(method);
-            const scale = getVideoScale(method, mi);
-            if (!renderRawVideoWidthCanvas(canvas, method, frame, 480, 270, scale)) {
-              ctx.drawImage(video, x, y, 480, 270, 0, 0, 480, 270);
-            }
-          } else {
-            ctx.drawImage(video, x, y, 480, 270, 0, 0, 480, 270);
-          }
+          const useAbsoluteTile = canvas.dataset.method === "qutcc" &&
+            canvas.dataset.kind === "width" && !signed.checked;
+          ctx.drawImage(video,x,useAbsoluteTile ? 0 : y,480,270,0,0,480,270);
         });
         slider.value = frame;
-        label.textContent = (frame + 1) + " / " + meta.names.length;
-        widthNodes.forEach(({ node, modelIdx }) => {
-          node.textContent = "Mean width " + meanWidth(meta, frame, modelIdx).toFixed(4);
+        label.textContent = (frame+1) + " / " + meta.names.length;
+        widthNodes.forEach(({node,modelIdx}) => {
+          node.textContent = "Mean width " + meanWidth(meta,frame,modelIdx).toFixed(4);
         });
       }
-
       redrawVideo = () => draw((Number(slider.value) + 0.25) / meta.fps);
       function tick() {
         if (request !== videoRequest) return;
-        video.requestVideoFrameCallback((_, info) => { draw(info.mediaTime); tick(); });
+        video.requestVideoFrameCallback((_,info) => { draw(info.mediaTime); tick(); });
       }
       if (video.requestVideoFrameCallback) tick();
       else video.ontimeupdate = () => draw(video.currentTime);
@@ -354,16 +137,14 @@ function initUnpaired() {
           try { await video.play(); } catch { videoStatus.textContent = "Playback unavailable."; }
         } else video.pause();
       };
-      slider.max = meta.names.length - 1;
-      slider.oninput = () => { video.pause(); video.currentTime = (Number(slider.value) + 0.25) / meta.fps; };
+      slider.max = meta.names.length-1;
+      slider.oninput = () => { video.pause(); video.currentTime = (Number(slider.value)+0.25)/meta.fps; };
       video.preload = "auto";
       video.src = base + "/" + id + ".mp4?v=q-width-1";
     } catch {
       if (request === videoRequest) videoStatus.textContent = "Could not load sequence.";
     }
   }
-
-  // --- activation / event wiring ---
 
   function activate() {
     const visible = document.querySelector("#tab-without-gt").classList.contains("active");
@@ -375,7 +156,6 @@ function initUnpaired() {
       if (visible && !stills) showPicture();
     }
   }
-
   nextPicture.onclick = () => {
     capture.selectedIndex = (capture.selectedIndex + 1) % capture.length;
     showPicture();
@@ -384,33 +164,11 @@ function initUnpaired() {
     sequence.selectedIndex = (sequence.selectedIndex + 1) % sequence.length;
     showVideo();
   };
-
   signed.addEventListener("change", () => {
     if (stills || pictureRequest) showPicture();
     redrawVideo?.();
-    updateVideoScale();
   });
-  excludeEnsemble?.addEventListener("change", () => {
-    updateVideoScale();
-    redrawVideo?.();
-  });
-  indivScaleEl?.addEventListener("change", () => {
-    updateVideoScale();
-    if (stills) showPicture();
-    redrawVideo?.();
-  });
-  medianEl?.addEventListener("change", () => {
-    if (stills) showPicture();
-    redrawVideo?.();
-  });
-  document.getElementById("widthThreshold")?.addEventListener("change", () => {
-    if (stills) showPicture();
-  });
-  if (pictThreshold) pictThreshold.onchange = showPicture;
-  if (vidBlur) vidBlur.onchange = () => redrawVideo?.();
-  if (vidThreshold) vidThreshold.onchange = () => redrawVideo?.();
-
-  capture.onchange = pictSigma.onchange = showPicture;
+  capture.onchange = sigma.onchange = showPicture;
   videos.querySelector("#vid-show-bounds").addEventListener("click", () => redrawVideo?.());
   sequence.onchange = showVideo;
   document.querySelectorAll(".page-tab, .subtab").forEach(btn => btn.addEventListener("click", activate));

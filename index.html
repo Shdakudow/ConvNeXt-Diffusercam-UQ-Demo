@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Reconstruction &amp; Uncertainty</title>
+<title>MIRFLICKR · Reconstruction &amp; Uncertainty</title>
 <link rel="stylesheet" href="style.css?v=dc-im2im-unpaired-1">
 <link rel="stylesheet" href="heatmap-pixels.css">
 <link rel="stylesheet" href="example-browser.css">
@@ -15,34 +15,17 @@
 </head>
 <body>
 <header>
-<p class="eyebrow">LENSLESS IMAGING · RECONSTRUCTION &amp; UNCERTAINTY</p>
-<h1>Reconstruction and uncertainty</h1>
+<p class="eyebrow">MIRFLICKR · LENSLESS IMAGING</p>
+<h1>MIRFLICKR reconstruction and uncertainty</h1>
+
 </header>
 <main>
-
-<nav class="dataset-tabs" role="tablist" aria-label="Dataset">
-  <div class="dataset-tab-item">
-    <button class="dataset-tab active" role="tab" data-dataset="mirflickr">MIRFLICKR</button>
-    <a class="dataset-link" href="https://waller-lab.github.io/LenslessLearning/dataset.html" target="_blank" rel="noopener">dataset ↗</a>
-  </div>
-  <div class="dataset-tab-item">
-    <button class="dataset-tab" role="tab" data-dataset="pld">Parallel Lensless Dataset</button>
-    <a class="dataset-link" href="https://lakabuli.github.io/ConvRML/" target="_blank" rel="noopener">paper ↗</a>
-  </div>
-</nav>
-
-<label class="width-mode"><input id="signedWidth" type="checkbox" role="switch" autocomplete="off"> Use signed QUTCC width (UB − LB)</label>
-<label class="width-mode"><input id="excludeEnsemble" type="checkbox" role="switch" autocomplete="off"> Scale excl. ensemble</label>
-<label class="width-mode"><input id="medianFilter" type="checkbox" role="switch" autocomplete="off"> Median filter (10×10)</label>
-<label class="width-mode"><input id="individualScale" type="checkbox" role="switch" autocomplete="off"> Individual scale</label>
-
-<div id="dataset-mirflickr" class="dataset-panel active">
-<p class="split-info">Train 17,999 · Val 2,000 · Test 2,000 · Calibration 3,000</p>
 <nav class="page-tabs" role="tablist">
   <button class="page-tab active" role="tab" data-tab="tab-with-gt">With ground truth</button>
   <button class="page-tab" role="tab" data-tab="tab-without-gt">W/o ground truth</button>
   <button class="page-tab" role="tab" data-tab="tab-diffusercam">Parallel Lensless Dataset by Berkeley</button>
 </nav>
+<label class="width-mode"><input id="signedWidth" type="checkbox" role="switch" autocomplete="off"> Use signed QUTCC width (UB − LB)</label>
 
 <div id="tab-with-gt" class="tab-panel active">
 <p>Four held-out MIRFLICKR scenes with the lowest Im2im reconstruction SSIM among 32 randomly sampled test images (seed 777).</p>
@@ -63,12 +46,10 @@
   <div class="guide">
     <div><b>Absolute error</b> = |ground truth − prediction| &nbsp; <b>QUTCC width</b> = <span id="widthFormula">|upper − lower|</span><br>Both maps show the RGB mean.</div>
     <div class="map-key">
-      <span class="scale-tick">0</span>
       <span class="gradient" aria-hidden="true"></span>
-      <span class="scale-tick" id="scaleE">…</span>
+      <span>0 → 1 (error and width)</span>
     </div>
-    <label>Blur σ <select id="blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option></select></label>
-    <label>Threshold <select id="widthThreshold"><option value="0">None</option><option value="0.25">&gt; 25%</option><option value="0.5">&gt; 50%</option><option value="0.75">&gt; 75%</option></select></label>
+    <label>Blur σ <select id="blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option></select></label>
     <button id="showBounds" class="bounds-toggle" aria-controls="matrix" aria-expanded="false">Show bounds</button>
   </div>
   <div class="matrix-scroll"><div id="matrix" class="matrix"></div></div>
@@ -120,9 +101,8 @@
           <option value="1">1 px</option>
           <option value="1.5">1.5 px</option>
           <option value="2" selected>2 px</option>
-          <option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option>
+          <option value="2.5">2.5 px</option>
         </select></label>
-        <label>Threshold <select id="wgt-threshold"><option value="0">None</option><option value="0.25">&gt; 25%</option><option value="0.5">&gt; 50%</option><option value="0.75">&gt; 75%</option></select></label>
         <button id="wgt-show-bounds" class="bounds-toggle" aria-expanded="false">Show UB / LB</button>
       </div>
       <div id="wgt-grid" class="wgt-grid"></div>
@@ -137,18 +117,7 @@
         <button type="button" id="sequence-next">Next</button>
         <button id="vid-play" disabled>Play</button>
         <span id="sequence-status" role="status"></span>
-        <label>Blur σ <select id="vid-blur">
-          <option value="0">0 px (no blur)</option><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2" selected>2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option>
-        </select></label>
-        <label>Threshold <select id="vid-threshold"><option value="0">None</option><option value="0.25">&gt; 25%</option><option value="0.5">&gt; 50%</option><option value="0.75">&gt; 75%</option></select></label>
         <button id="vid-show-bounds" class="bounds-toggle" aria-expanded="false">Show UB / LB</button>
-      </div>
-      <div class="wgt-scale-bar">
-        <span class="scale-label">width</span>
-        <span class="scale-tick">0</span>
-        <span class="gradient" aria-hidden="true"></span>
-        <span class="scale-tick" id="vid-scale-max">…</span>
-        <span class="scale-label">(global max across all frames)</span>
       </div>
       <div id="vid-layout" class="vid-layout"></div>
       <p class="hint">Playback uses 20 frames per second. Mean width is calculated from the original bounds for the displayed frame.</p>
@@ -175,12 +144,10 @@
   <div class="guide">
     <div><b>Absolute error</b> = |ground truth − prediction| &nbsp; <b>Uncertainty</b> = upper − lower<br>Both maps show the RGB mean.</div>
     <div class="map-key">
-      <span class="scale-tick">0</span>
       <span class="gradient" aria-hidden="true"></span>
-      <span class="scale-tick" id="dc-scaleE">…</span>
+      <span>0 → 1 (error and width)</span>
     </div>
-    <label>Blur σ <select id="dc-blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option></select></label>
-    <label>Threshold <select id="dc-threshold"><option value="0">None</option><option value="0.25">&gt; 25%</option><option value="0.5">&gt; 50%</option><option value="0.75">&gt; 75%</option></select></label>
+    <label>Blur σ <select id="dc-blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option></select></label>
     <button id="dc-showBounds" class="bounds-toggle" aria-controls="dc-matrix" aria-expanded="false">Show bounds</button>
   </div>
   <div class="matrix-scroll"><div id="dc-matrix" class="matrix"></div></div>
