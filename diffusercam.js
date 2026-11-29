@@ -230,7 +230,7 @@ async function dcLoadExample() {
     document.querySelector('[data-dataset="pld"]').addEventListener("click", loadOnOpen);
     if (document.getElementById("dataset-pld").classList.contains("active")) loadOnOpen();
   } catch (e) {
-    document.getElementById("dc-status").textContent = "Could not load Parallel Lensless Dataset results: " + e.message;
+    document.getElementById("dc-status").textContent = "Could not load DiffuserCam results: " + e.message;
     console.error(e);
   }
 })();

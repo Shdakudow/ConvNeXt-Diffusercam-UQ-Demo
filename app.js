@@ -137,16 +137,16 @@ function rawMap(model, kind, ex) {
 
 function medianFilter(arr, width, height) {
   const out = new Float32Array(arr.length);
-  const buf = new Float32Array(100);
+  const buf = new Float32Array(9);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       let n = 0;
-      for (let dy = -5; dy <= 4; dy++)
-        for (let dx = -5; dx <= 4; dx++) {
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
           buf[n++] = arr[Math.max(0, Math.min(height - 1, y + dy)) * width + Math.max(0, Math.min(width - 1, x + dx))];
         }
-      buf.subarray(0, 100).sort();
-      out[y * width + x] = buf[50];
+      buf.subarray(0, 9).sort();
+      out[y * width + x] = buf[4];
     }
   }
   return out;
