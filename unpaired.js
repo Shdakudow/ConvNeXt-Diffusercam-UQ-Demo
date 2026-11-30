@@ -8,7 +8,6 @@ function initUnpaired() {
   const nextPicture = pictures.querySelector("#capture-next");
   const pictSigma = pictures.querySelector("#wgt-blur");
   const pictThreshold = pictures.querySelector("#wgt-threshold");
-  const vidBlur = videos.querySelector("#vid-blur");
   const vidThreshold = videos.querySelector("#vid-threshold");
   const sequence = videos.querySelector("#sequence-select");
   const nextVideo = videos.querySelector("#sequence-next");
@@ -24,26 +23,36 @@ function initUnpaired() {
 
   let redrawVideo, stills, player, currentVideoMeta = null, pictureRequest = 0, videoRequest = 0;
   let videoWidthsData = null; // model → Float32Array[n_frames * H * W]
-  let videoWidthsLoading = null; // sequence id currently fetching
+  let videoWidthsLoading = null; // cache key currently fetching
   const stillsRawCache = new Map();
-  const videoWidthsCache = new Map(); // sequence id → {model: Float32Array}; LRU ≤ 2
+  const videoWidthsCache = new Map(); // "video1-s3" / "video1-s3_m10" → {model: Float32Array}; LRU ≤ 2
+
+  function currentVideoVariant() {
+    return medianEl?.checked ? "s3_m10" : "s3";
+  }
 
   function anyVideoFeatureActive() {
-    return (Number(vidBlur?.value ?? 0) > 0)
-        || (Number(vidThreshold?.value ?? 0) > 0)
-        || !!medianEl?.checked
-        || !!indivScaleEl?.checked;
+    // Median toggles between precomputed variants (both have σ=3 baked in).
+    // Individual scale and threshold need per-pixel data; without them the
+    // sprite is cheaper to show.
+    return !!medianEl?.checked
+        || !!indivScaleEl?.checked
+        || (Number(vidThreshold?.value ?? 0) > 0);
   }
 
   async function ensureVideoWidths(id, meta, request) {
-    if (videoWidthsCache.has(id)) {
-      videoWidthsData = videoWidthsCache.get(id);
+    const variant = currentVideoVariant();
+    const cacheKey = `${id}-${variant}`;
+    if (videoWidthsCache.has(cacheKey)) {
+      videoWidthsData = videoWidthsCache.get(cacheKey);
+      updateVideoScale();
+      redrawVideo?.();
       return;
     }
-    if (videoWidthsLoading === id) return; // already fetching
-    videoWidthsLoading = id;
-    const prevStatus = videoStatus.textContent;
-    const data = {};
+    if (videoWidthsLoading === cacheKey) return;
+    videoWidthsLoading = cacheKey;
+    const hadPrevious = !!videoWidthsData;
+    const freshData = {};
     let done = 0;
     const update = () => {
       if (request !== videoRequest) return;
@@ -52,13 +61,13 @@ function initUnpaired() {
     update();
     await Promise.all(meta.models.map(async m => {
       try {
-        const d = await unpack(`${base}/${id}/${m}_widths.bin.gz`);
-        if (request !== videoRequest) return;
-        data[m] = d.widths;
+        const d = await unpack(`${base}/${id}/${m}_widths_${variant}.bin.gz`);
+        if (request !== videoRequest || videoWidthsLoading !== cacheKey) return;
+        freshData[m] = d.widths;
         done++;
         update();
-        // Live-apply as each model arrives
-        if (!videoWidthsData || videoWidthsCache.get(id) !== videoWidthsData) {
+        // Progressive update only on first load (no prior variant to replace cleanly)
+        if (!hadPrevious) {
           if (!videoWidthsData) videoWidthsData = {};
           videoWidthsData[m] = d.widths;
           updateVideoScale();
@@ -66,22 +75,29 @@ function initUnpaired() {
         }
       } catch {}
     }));
-    if (request !== videoRequest) { videoWidthsLoading = null; return; }
-    videoWidthsCache.set(id, data);
+    if (request !== videoRequest || videoWidthsLoading !== cacheKey) {
+      if (videoWidthsLoading === cacheKey) videoWidthsLoading = null;
+      return;
+    }
+    videoWidthsCache.set(cacheKey, freshData);
     if (videoWidthsCache.size > 2) {
       const oldest = videoWidthsCache.keys().next().value;
       videoWidthsCache.delete(oldest);
     }
-    videoWidthsData = data;
+    videoWidthsData = freshData;
     videoWidthsLoading = null;
-    videoStatus.textContent = prevStatus === "Loading sequence…" ? "" : prevStatus;
+    videoStatus.textContent = "";
     updateVideoScale();
     redrawVideo?.();
   }
 
   function triggerVideoWidthsIfNeeded() {
     if (!currentVideoMeta || !player) return;
-    if (!anyVideoFeatureActive()) return;
+    if (!anyVideoFeatureActive()) {
+      videoWidthsData = null;
+      redrawVideo?.();
+      return;
+    }
     ensureVideoWidths(sequence.value, currentVideoMeta, videoRequest);
   }
 
@@ -112,13 +128,15 @@ function initUnpaired() {
 
   function meanWidth(meta, index, modelIdx) {
     const model = meta.models[modelIdx];
-    // Prefer raw-data-derived mean when available (exact agreement with displayed maps)
+    // Prefer raw-data-derived mean when available (QUTCC abs is baked into the precomputed data)
     if (videoWidthsData?.[model]) {
       const N = 480 * 270;
-      return frameMean(videoWidthsData[model], index, N, model === "qutcc" && !signed.checked);
+      return frameMean(videoWidthsData[model], index, N, false);
     }
-    return model === "qutcc" && !signed.checked
-      ? meta.qutccAbsWidths[index] : meta.widths[index][modelIdx];
+    // Manifest fallback: video is always absolute for QUTCC, regardless of signed toggle
+    return model === "qutcc"
+      ? (meta.qutccAbsWidths?.[index] ?? meta.widths[index][modelIdx])
+      : meta.widths[index][modelIdx];
   }
 
   function showWidths(panel, meta, index) {
@@ -140,11 +158,11 @@ function initUnpaired() {
   function vidModelMax(model, mi) {
     const meta = currentVideoMeta;
     if (videoWidthsData?.[model]) {
-      const arr = videoWidthsData[model];
-      return model === "qutcc" && !signed.checked ? arrMaxAbs(arr) : arrMax(arr);
+      // Precomputed data is already abs for QUTCC
+      return arrMax(videoWidthsData[model]);
     }
     return Math.max(...meta.widths.map((w, f) =>
-      model === "qutcc" && !signed.checked ? (meta.qutccAbsWidths?.[f] ?? w[mi]) : w[mi]
+      model === "qutcc" ? (meta.qutccAbsWidths?.[f] ?? w[mi]) : w[mi]
     ));
   }
 
@@ -303,20 +321,8 @@ function initUnpaired() {
     const rawArr = videoWidthsData?.[model];
     if (!rawArr) return false;
     const N = W * H;
-    let frame = rawArr.subarray(frameIdx * N, (frameIdx + 1) * N);
-
-    // QUTCC unsigned → take abs per pixel (preserves crossings as magnitude)
-    if (model === "qutcc" && !signed.checked) {
-      const absFrame = new Float32Array(N);
-      for (let i = 0; i < N; i++) absFrame[i] = Math.abs(frame[i]);
-      frame = absFrame;
-    }
-
-    if (medianEl?.checked) frame = medianFilter(frame, W, H);
-
-    const sigma = Number(vidBlur?.value ?? 0);
-    if (sigma > 0) frame = smoothMap(frame, sigma, W, H);
-
+    // Data is precomputed (σ=3, optional median, QUTCC abs baked in)
+    const frame = rawArr.subarray(frameIdx * N, (frameIdx + 1) * N);
     const threshold = Number(vidThreshold?.value ?? 0);
     const ctx = canvas.getContext("2d");
     const imageData = ctx.createImageData(W, H);
@@ -355,12 +361,12 @@ function initUnpaired() {
       const meta = await manifest(id);
       if (request !== videoRequest) return;
       currentVideoMeta = meta;
-      // Reuse cached widths if available for this sequence; otherwise only
-      // fetch when a dynamic feature is active (keeps first load fast)
-      if (videoWidthsCache.has(id)) videoWidthsData = videoWidthsCache.get(id);
+      // Reuse cached widths if we already have the current variant for this sequence
+      const cacheKey = `${id}-${currentVideoVariant()}`;
+      if (videoWidthsCache.has(cacheKey)) videoWidthsData = videoWidthsCache.get(cacheKey);
       else videoWidthsData = null;
       updateVideoScale();
-      if (!videoWidthsCache.has(id) && anyVideoFeatureActive())
+      if (!videoWidthsCache.has(cacheKey) && anyVideoFeatureActive())
         ensureVideoWidths(id, meta, request);
 
       const tiles = [...videos.querySelectorAll("canvas")].map(canvas => {
@@ -462,9 +468,8 @@ function initUnpaired() {
   };
 
   signed.addEventListener("change", () => {
+    // Stills still honor the signed toggle; video is always absolute (baked in).
     if (stills || pictureRequest) showPicture();
-    updateVideoScale();
-    redrawVideo?.();
   });
   excludeEnsemble?.addEventListener("change", () => {
     updateVideoScale();
@@ -485,7 +490,6 @@ function initUnpaired() {
     if (stills) showPicture();
   });
   if (pictThreshold) pictThreshold.onchange = showPicture;
-  if (vidBlur) vidBlur.onchange = () => { triggerVideoWidthsIfNeeded(); redrawVideo?.(); };
   if (vidThreshold) vidThreshold.onchange = () => { triggerVideoWidthsIfNeeded(); redrawVideo?.(); };
 
   capture.onchange = pictSigma.onchange = showPicture;
