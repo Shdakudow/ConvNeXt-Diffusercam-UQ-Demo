@@ -2,6 +2,9 @@
 
 function initUnpaired() {
   const base = "./exports/unpaired";
+  // Video width arrays (~30-60 MB each, 40 total) are hosted as GitHub release
+  // assets to stay under the Pages 1 GB cap. Same CDN, one 302 hop the first time.
+  const videoWidthsBase = "https://github.com/Shdakudow/ConvNeXt-Diffusercam-UQ-Demo/releases/download/widths-s3-v1";
   const pictures = document.querySelector("#wgt-pictures");
   const videos = document.querySelector("#wgt-video");
   const capture = pictures.querySelector("#capture-select");
@@ -61,7 +64,7 @@ function initUnpaired() {
     update();
     await Promise.all(meta.models.map(async m => {
       try {
-        const d = await unpack(`${base}/${id}/${m}_widths_${variant}.bin.gz`);
+        const d = await unpack(`${videoWidthsBase}/${id}_${m}_widths_${variant}.bin.gz`);
         if (request !== videoRequest || videoWidthsLoading !== cacheKey) return;
         freshData[m] = d.widths;
         done++;
