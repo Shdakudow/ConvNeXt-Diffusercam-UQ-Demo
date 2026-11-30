@@ -23,31 +23,22 @@ function initUnpaired() {
   const signed = document.querySelector("#signedWidth");
   const excludeEnsemble = document.querySelector("#excludeEnsemble");
   const indivScaleEl = document.querySelector("#individualScale");
-  const medianEl = document.querySelector("#medianFilter");
-
   let redrawVideo, stills, player, currentVideoMeta = null, pictureRequest = 0, videoRequest = 0;
   let videoWidthsData = null; // model → Float32Array[n_frames * H * W]
-  let videoWidthsLoading = null; // cache key currently fetching
+  let videoWidthsLoading = null; // sequence id currently fetching
   const stillsRawCache = new Map();
-  const videoWidthsCache = new Map(); // "video1-s3" / "video1-s3_m10" → {model: Float32Array}; LRU ≤ 2
+  const videoWidthsCache = new Map(); // "video1" → {model: Float32Array}; LRU ≤ 2
   const videoScalesCache = new Map(); // same keys → {model: max value}; memoized to skip O(n) max per draw
 
-  function currentVideoVariant() {
-    return medianEl?.checked ? "s3_m10" : "s3";
-  }
-
   function anyVideoFeatureActive() {
-    // Median toggles between precomputed variants (both have σ=3 baked in).
     // Individual scale and threshold need per-pixel data; without them the
     // sprite is cheaper to show.
-    return !!medianEl?.checked
-        || !!indivScaleEl?.checked
+    return !!indivScaleEl?.checked
         || (Number(vidThreshold?.value ?? 0) > 0);
   }
 
   async function ensureVideoWidths(id, meta, request) {
-    const variant = currentVideoVariant();
-    const cacheKey = `${id}-${variant}`;
+    const cacheKey = id;
     if (videoWidthsCache.has(cacheKey)) {
       videoWidthsData = videoWidthsCache.get(cacheKey);
       updateVideoScale();
@@ -61,24 +52,23 @@ function initUnpaired() {
     let done = 0;
     const update = () => {
       if (request !== videoRequest) return;
-      videoStatus.textContent = `Loading uncertainty maps for ${id} (${done}/${meta.models.length})… ${variant === "s3_m10" ? "median+σ=3" : "σ=3"}`;
+      videoStatus.textContent = `Loading uncertainty maps for ${id} (${done}/${meta.models.length})…`;
     };
     update();
-    let anyError = null;
     const t0 = performance.now();
-    console.log(`[widths] starting ${id} ${variant} (${meta.models.length} models)`);
+    console.log(`[widths] starting ${id} (${meta.models.length} models)`);
     await Promise.all(meta.models.map(async m => {
       const ts = performance.now();
       try {
-        const d = await unpack(`${videoWidthsBase}/${id}_${m}_widths_${variant}.bin.gz`);
+        const d = await unpack(`${videoWidthsBase}/${id}_${m}_widths_s3.bin.gz`);
         if (request !== videoRequest || videoWidthsLoading !== cacheKey) {
-          console.log(`[widths] ${id}/${m} ${variant} superseded after ${((performance.now()-ts)/1000).toFixed(1)}s`);
+          console.log(`[widths] ${id}/${m} superseded after ${((performance.now()-ts)/1000).toFixed(1)}s`);
           return;
         }
         freshData[m] = d.widths;
         done++;
         update();
-        console.log(`[widths] ${id}/${m} ${variant} ready in ${((performance.now()-ts)/1000).toFixed(1)}s (${(d.widths.length*4/1048576).toFixed(0)}MB in RAM)`);
+        console.log(`[widths] ${id}/${m} ready in ${((performance.now()-ts)/1000).toFixed(1)}s (${(d.widths.length*4/1048576).toFixed(0)}MB in RAM)`);
         if (!hadPrevious) {
           if (!videoWidthsData) videoWidthsData = {};
           videoWidthsData[m] = d.widths;
@@ -86,11 +76,10 @@ function initUnpaired() {
           redrawVideo?.();
         }
       } catch (e) {
-        anyError = e;
-        console.error(`[widths] FAILED ${id}/${m} ${variant} after ${((performance.now()-ts)/1000).toFixed(1)}s:`, e);
+        console.error(`[widths] FAILED ${id}/${m} after ${((performance.now()-ts)/1000).toFixed(1)}s:`, e);
       }
     }));
-    console.log(`[widths] done ${id} ${variant} in ${((performance.now()-t0)/1000).toFixed(1)}s (${done}/${meta.models.length} models)`);
+    console.log(`[widths] done ${id} in ${((performance.now()-t0)/1000).toFixed(1)}s (${done}/${meta.models.length} models)`);
     if (request !== videoRequest || videoWidthsLoading !== cacheKey) {
       if (videoWidthsLoading === cacheKey) videoWidthsLoading = null;
       return;
@@ -175,7 +164,7 @@ function initUnpaired() {
   function vidModelMax(model, mi) {
     const meta = currentVideoMeta;
     if (videoWidthsData?.[model]) {
-      const key = `${sequence.value}-${currentVideoVariant()}`;
+      const key = sequence.value;
       let scales = videoScalesCache.get(key);
       if (!scales) { scales = {}; videoScalesCache.set(key, scales); }
       if (scales[model] == null) scales[model] = arrMax(videoWidthsData[model]);
@@ -382,13 +371,12 @@ function initUnpaired() {
       const meta = await manifest(id);
       if (request !== videoRequest) return;
       currentVideoMeta = meta;
-      // Always load the current variant's widths so the width tile uses the
-      // precomputed abs/σ=3 data (the sprite has signed QUTCC with crossings).
-      const cacheKey = `${id}-${currentVideoVariant()}`;
-      if (videoWidthsCache.has(cacheKey)) videoWidthsData = videoWidthsCache.get(cacheKey);
+      // Always load widths so the width tile uses the precomputed abs/σ=3 data
+      // (the sprite has signed QUTCC with crossings).
+      if (videoWidthsCache.has(id)) videoWidthsData = videoWidthsCache.get(id);
       else videoWidthsData = null;
       updateVideoScale();
-      if (!videoWidthsCache.has(cacheKey))
+      if (!videoWidthsCache.has(id))
         ensureVideoWidths(id, meta, request);
 
       const tiles = [...videos.querySelectorAll("canvas")].map(canvas => {
@@ -501,11 +489,6 @@ function initUnpaired() {
   });
   indivScaleEl?.addEventListener("change", () => {
     updateVideoScale();
-    if (stills) showPicture();
-    triggerVideoWidthsIfNeeded();
-    redrawVideo?.();
-  });
-  medianEl?.addEventListener("change", () => {
     if (stills) showPicture();
     triggerVideoWidthsIfNeeded();
     redrawVideo?.();
