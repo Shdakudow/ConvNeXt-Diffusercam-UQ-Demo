@@ -30,6 +30,7 @@ function initUnpaired() {
   let videoWidthsLoading = null; // cache key currently fetching
   const stillsRawCache = new Map();
   const videoWidthsCache = new Map(); // "video1-s3" / "video1-s3_m10" → {model: Float32Array}; LRU ≤ 2
+  const videoScalesCache = new Map(); // same keys → {model: max value}; memoized to skip O(n) max per draw
 
   function currentVideoVariant() {
     return medianEl?.checked ? "s3_m10" : "s3";
@@ -166,8 +167,11 @@ function initUnpaired() {
   function vidModelMax(model, mi) {
     const meta = currentVideoMeta;
     if (videoWidthsData?.[model]) {
-      // Precomputed data is already abs for QUTCC
-      return arrMax(videoWidthsData[model]);
+      const key = `${sequence.value}-${currentVideoVariant()}`;
+      let scales = videoScalesCache.get(key);
+      if (!scales) { scales = {}; videoScalesCache.set(key, scales); }
+      if (scales[model] == null) scales[model] = arrMax(videoWidthsData[model]);
+      return scales[model];
     }
     return Math.max(...meta.widths.map((w, f) =>
       model === "qutcc" ? (meta.qutccAbsWidths?.[f] ?? w[mi]) : w[mi]
@@ -335,12 +339,13 @@ function initUnpaired() {
     const ctx = canvas.getContext("2d");
     const imageData = ctx.createImageData(W, H);
     const data = imageData.data;
+    // heat() returns integer [r, g, b] already in 0-255 range; do NOT multiply.
     for (let i = 0; i < N; i++) {
       const v = scale > 0 ? frame[i] / scale : 0;
       const [r, g, b] = (threshold > 0 && v < threshold) ? [0, 0, 0] : heat(v);
-      data[4 * i]     = Math.round(r * 255);
-      data[4 * i + 1] = Math.round(g * 255);
-      data[4 * i + 2] = Math.round(b * 255);
+      data[4 * i]     = r;
+      data[4 * i + 1] = g;
+      data[4 * i + 2] = b;
       data[4 * i + 3] = 255;
     }
     ctx.putImageData(imageData, 0, 0);
@@ -369,12 +374,13 @@ function initUnpaired() {
       const meta = await manifest(id);
       if (request !== videoRequest) return;
       currentVideoMeta = meta;
-      // Reuse cached widths if we already have the current variant for this sequence
+      // Always load the current variant's widths so the width tile uses the
+      // precomputed abs/σ=3 data (the sprite has signed QUTCC with crossings).
       const cacheKey = `${id}-${currentVideoVariant()}`;
       if (videoWidthsCache.has(cacheKey)) videoWidthsData = videoWidthsCache.get(cacheKey);
       else videoWidthsData = null;
       updateVideoScale();
-      if (!videoWidthsCache.has(cacheKey) && anyVideoFeatureActive())
+      if (!videoWidthsCache.has(cacheKey))
         ensureVideoWidths(id, meta, request);
 
       const tiles = [...videos.querySelectorAll("canvas")].map(canvas => {
