@@ -28,7 +28,19 @@ async function unpack(url) {
     const bytes = new Uint8Array(buffer, start + d.offset, d.length);
     if (d.encoding === "uint8") {
       arrays[d.name] = Uint8Array.from(bytes);
+    } else if (d.encoding === "float16") {
+      // byte-shuffled float16: 2 planes of N bytes (low-byte plane, high-byte plane)
+      const size = bytes.length / 2, out = new Float32Array(size);
+      for (let i = 0; i < size; i++) {
+        const h = bytes[i] | (bytes[size + i] << 8);
+        const s = (h >> 15) & 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+        if (e === 0) out[i] = s ? -0 : 0;
+        else if (e === 31) out[i] = f ? NaN : (s ? -Infinity : Infinity);
+        else out[i] = (s ? -1 : 1) * (1 + f * (1 / 1024)) * Math.pow(2, e - 15);
+      }
+      arrays[d.name] = out;
     } else {
+      // byte-shuffled float32: 4 planes
       const size = bytes.length / 4, ordered = new Uint8Array(bytes.length);
       for (let byte = 0; byte < 4; byte++)
         for (let i = 0; i < size; i++)

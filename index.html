@@ -136,6 +136,10 @@
         <button type="button" id="sequence-next">Next</button>
         <button id="vid-play" disabled>Play</button>
         <span id="sequence-status" role="status"></span>
+        <label>Blur σ <select id="vid-blur">
+          <option value="0">0 px (no blur)</option><option value="1">1 px</option><option value="1.5">1.5 px</option><option value="2" selected>2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option>
+        </select></label>
+        <label>Threshold <select id="vid-threshold"><option value="0">None</option><option value="0.25">&gt; 25%</option><option value="0.5">&gt; 50%</option><option value="0.75">&gt; 75%</option></select></label>
         <button id="vid-show-bounds" class="bounds-toggle" aria-expanded="false">Show UB / LB</button>
       </div>
       <div class="wgt-scale-bar">
