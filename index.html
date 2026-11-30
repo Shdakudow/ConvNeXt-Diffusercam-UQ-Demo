@@ -9,8 +9,8 @@
 <link rel="stylesheet" href="example-browser.css">
 <script src="heatmap-pixels.js"></script>
 <script src="example-browser.js"></script>
-<script defer src="unpaired.js?v=preload"></script>
-<script defer src="app.js?v=preload"></script>
+<script defer src="unpaired.js?v=space-key"></script>
+<script defer src="app.js?v=space-key"></script>
 <script defer src="diffusercam.js"></script>
 </head>
 <body>
@@ -146,7 +146,7 @@
         <span class="scale-label">(global max across all frames)</span>
       </div>
       <div id="vid-layout" class="vid-layout"></div>
-      <p class="hint">Playback uses 20 frames per second. Mean width is calculated from the original bounds for the displayed frame.</p>
+      <p class="hint">Playback uses 20 frames per second. Uncertainty tiles are pre-smoothed with a σ=3 Gaussian (baked in); QUTCC widths are absolute values. Mean width is calculated from the displayed smoothed data. Press <kbd>space</kbd> to play / pause.</p>
     </div>
   </div>
 </div><!-- #tab-without-gt -->

@@ -559,4 +559,16 @@ function initUnpaired() {
     prefetchVideoWidths(sequence.options[nextIdx].value);
   });
   document.querySelectorAll(".page-tab, .subtab").forEach(btn => btn.addEventListener("click", activate));
+
+  // Spacebar toggles play/pause when the video subtab is on screen.
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" && e.key !== " ") return;
+    if (!videos.classList.contains("active")) return;
+    if (!document.querySelector("#tab-without-gt").classList.contains("active")) return;
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (!player || play.disabled) return;
+    e.preventDefault();
+    play.click();
+  });
 }
