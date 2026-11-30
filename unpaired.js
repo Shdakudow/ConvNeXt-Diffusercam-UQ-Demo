@@ -37,6 +37,45 @@ function initUnpaired() {
         || (Number(vidThreshold?.value ?? 0) > 0);
   }
 
+  async function prefetchVideoWidths(id) {
+    // Background: decode & cache; if this is the current sequence when done,
+    // promote to videoWidthsData so the next draw uses it immediately.
+    if (videoWidthsCache.has(id) || videoWidthsLoading === id) return;
+    videoWidthsLoading = id;
+    const freshData = {};
+    try {
+      const meta = await manifest(id);
+      if (videoWidthsLoading !== id) return;
+      console.log(`[widths] prefetch starting ${id}`);
+      const t0 = performance.now();
+      await Promise.all(meta.models.map(async m => {
+        try {
+          const d = await unpack(`${videoWidthsBase}/${id}_${m}_widths_s3.bin.gz`);
+          if (videoWidthsLoading === id) freshData[m] = d.widths;
+        } catch (e) { console.error(`[widths] prefetch FAILED ${id}/${m}`, e); }
+      }));
+      if (videoWidthsLoading !== id) return;
+      videoWidthsCache.set(id, freshData);
+      if (videoWidthsCache.size > 2) {
+        const oldest = videoWidthsCache.keys().next().value;
+        videoWidthsCache.delete(oldest);
+      }
+      console.log(`[widths] prefetch done ${id} in ${((performance.now()-t0)/1000).toFixed(1)}s`);
+      // If the user is now on this sequence, promote to visible data
+      if (sequence.value === id && currentVideoMeta) {
+        videoWidthsData = freshData;
+        updateVideoScale();
+        redrawVideo?.();
+        if (!videoStatus.textContent.startsWith("Loading sequence"))
+          videoStatus.textContent = "";
+      }
+    } catch (e) {
+      console.error(`[widths] prefetch error ${id}`, e);
+    } finally {
+      if (videoWidthsLoading === id) videoWidthsLoading = null;
+    }
+  }
+
   async function ensureVideoWidths(id, meta, request) {
     const cacheKey = id;
     if (videoWidthsCache.has(cacheKey)) {
@@ -461,6 +500,9 @@ function initUnpaired() {
 
   function activate() {
     const visible = document.querySelector("#tab-without-gt").classList.contains("active");
+    // Preload current sequence's widths as soon as W/o GT is open, so by the
+    // time the user clicks the Video subtab much of the download is done.
+    if (visible) prefetchVideoWidths(sequence.value);
     if (visible && videos.classList.contains("active")) {
       if (!player) showVideo();
       else redrawVideo?.();
@@ -477,6 +519,9 @@ function initUnpaired() {
   nextVideo.onclick = () => {
     sequence.selectedIndex = (sequence.selectedIndex + 1) % sequence.length;
     showVideo();
+    // Preload the one after this so repeat-clicks feel fast
+    const nextIdx = (sequence.selectedIndex + 1) % sequence.length;
+    prefetchVideoWidths(sequence.options[nextIdx].value);
   };
 
   signed.addEventListener("change", () => {
@@ -501,6 +546,17 @@ function initUnpaired() {
 
   capture.onchange = pictSigma.onchange = showPicture;
   videos.querySelector("#vid-show-bounds").addEventListener("click", () => redrawVideo?.());
-  sequence.onchange = showVideo;
+  sequence.onchange = () => {
+    showVideo();
+    // Opportunistically prefetch the following sequence
+    const nextIdx = (sequence.selectedIndex + 1) % sequence.length;
+    prefetchVideoWidths(sequence.options[nextIdx].value);
+  };
+  // Preload on hover too — mouse approaching the dropdown is a strong signal
+  sequence.addEventListener("mouseenter", () => prefetchVideoWidths(sequence.value));
+  nextVideo.addEventListener("mouseenter", () => {
+    const nextIdx = (sequence.selectedIndex + 1) % sequence.length;
+    prefetchVideoWidths(sequence.options[nextIdx].value);
+  });
   document.querySelectorAll(".page-tab, .subtab").forEach(btn => btn.addEventListener("click", activate));
 }
