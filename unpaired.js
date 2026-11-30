@@ -24,7 +24,66 @@ function initUnpaired() {
 
   let redrawVideo, stills, player, currentVideoMeta = null, pictureRequest = 0, videoRequest = 0;
   let videoWidthsData = null; // model → Float32Array[n_frames * H * W]
+  let videoWidthsLoading = null; // sequence id currently fetching
   const stillsRawCache = new Map();
+  const videoWidthsCache = new Map(); // sequence id → {model: Float32Array}; LRU ≤ 2
+
+  function anyVideoFeatureActive() {
+    return (Number(vidBlur?.value ?? 0) > 0)
+        || (Number(vidThreshold?.value ?? 0) > 0)
+        || !!medianEl?.checked
+        || !!indivScaleEl?.checked;
+  }
+
+  async function ensureVideoWidths(id, meta, request) {
+    if (videoWidthsCache.has(id)) {
+      videoWidthsData = videoWidthsCache.get(id);
+      return;
+    }
+    if (videoWidthsLoading === id) return; // already fetching
+    videoWidthsLoading = id;
+    const prevStatus = videoStatus.textContent;
+    const data = {};
+    let done = 0;
+    const update = () => {
+      if (request !== videoRequest) return;
+      videoStatus.textContent = `Loading uncertainty maps… (${done}/${meta.models.length})`;
+    };
+    update();
+    await Promise.all(meta.models.map(async m => {
+      try {
+        const d = await unpack(`${base}/${id}/${m}_widths.bin.gz`);
+        if (request !== videoRequest) return;
+        data[m] = d.widths;
+        done++;
+        update();
+        // Live-apply as each model arrives
+        if (!videoWidthsData || videoWidthsCache.get(id) !== videoWidthsData) {
+          if (!videoWidthsData) videoWidthsData = {};
+          videoWidthsData[m] = d.widths;
+          updateVideoScale();
+          redrawVideo?.();
+        }
+      } catch {}
+    }));
+    if (request !== videoRequest) { videoWidthsLoading = null; return; }
+    videoWidthsCache.set(id, data);
+    if (videoWidthsCache.size > 2) {
+      const oldest = videoWidthsCache.keys().next().value;
+      videoWidthsCache.delete(oldest);
+    }
+    videoWidthsData = data;
+    videoWidthsLoading = null;
+    videoStatus.textContent = prevStatus === "Loading sequence…" ? "" : prevStatus;
+    updateVideoScale();
+    redrawVideo?.();
+  }
+
+  function triggerVideoWidthsIfNeeded() {
+    if (!currentVideoMeta || !player) return;
+    if (!anyVideoFeatureActive()) return;
+    ensureVideoWidths(sequence.value, currentVideoMeta, videoRequest);
+  }
 
   // --- helpers ---
 
@@ -296,19 +355,13 @@ function initUnpaired() {
       const meta = await manifest(id);
       if (request !== videoRequest) return;
       currentVideoMeta = meta;
+      // Reuse cached widths if available for this sequence; otherwise only
+      // fetch when a dynamic feature is active (keeps first load fast)
+      if (videoWidthsCache.has(id)) videoWidthsData = videoWidthsCache.get(id);
+      else videoWidthsData = null;
       updateVideoScale();
-
-      // Load raw per-frame widths per model in the background
-      meta.models.forEach(async m => {
-        try {
-          const d = await unpack(`${base}/${id}/${m}_widths.bin.gz`);
-          if (request !== videoRequest) return;
-          if (!videoWidthsData) videoWidthsData = {};
-          videoWidthsData[m] = d.widths;
-          updateVideoScale();
-          redrawVideo?.();
-        } catch {}
-      });
+      if (!videoWidthsCache.has(id) && anyVideoFeatureActive())
+        ensureVideoWidths(id, meta, request);
 
       const tiles = [...videos.querySelectorAll("canvas")].map(canvas => {
         const { method, kind } = canvas.dataset;
@@ -420,18 +473,20 @@ function initUnpaired() {
   indivScaleEl?.addEventListener("change", () => {
     updateVideoScale();
     if (stills) showPicture();
+    triggerVideoWidthsIfNeeded();
     redrawVideo?.();
   });
   medianEl?.addEventListener("change", () => {
     if (stills) showPicture();
+    triggerVideoWidthsIfNeeded();
     redrawVideo?.();
   });
   document.getElementById("widthThreshold")?.addEventListener("change", () => {
     if (stills) showPicture();
   });
   if (pictThreshold) pictThreshold.onchange = showPicture;
-  if (vidBlur) vidBlur.onchange = () => redrawVideo?.();
-  if (vidThreshold) vidThreshold.onchange = () => redrawVideo?.();
+  if (vidBlur) vidBlur.onchange = () => { triggerVideoWidthsIfNeeded(); redrawVideo?.(); };
+  if (vidThreshold) vidThreshold.onchange = () => { triggerVideoWidthsIfNeeded(); redrawVideo?.(); };
 
   capture.onchange = pictSigma.onchange = showPicture;
   videos.querySelector("#vid-show-bounds").addEventListener("click", () => redrawVideo?.());
