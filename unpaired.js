@@ -61,17 +61,24 @@ function initUnpaired() {
     let done = 0;
     const update = () => {
       if (request !== videoRequest) return;
-      videoStatus.textContent = `Loading uncertainty maps… (${done}/${meta.models.length})`;
+      videoStatus.textContent = `Loading uncertainty maps for ${id} (${done}/${meta.models.length})… ${variant === "s3_m10" ? "median+σ=3" : "σ=3"}`;
     };
     update();
     let anyError = null;
+    const t0 = performance.now();
+    console.log(`[widths] starting ${id} ${variant} (${meta.models.length} models)`);
     await Promise.all(meta.models.map(async m => {
+      const ts = performance.now();
       try {
         const d = await unpack(`${videoWidthsBase}/${id}_${m}_widths_${variant}.bin.gz`);
-        if (request !== videoRequest || videoWidthsLoading !== cacheKey) return;
+        if (request !== videoRequest || videoWidthsLoading !== cacheKey) {
+          console.log(`[widths] ${id}/${m} ${variant} superseded after ${((performance.now()-ts)/1000).toFixed(1)}s`);
+          return;
+        }
         freshData[m] = d.widths;
         done++;
         update();
+        console.log(`[widths] ${id}/${m} ${variant} ready in ${((performance.now()-ts)/1000).toFixed(1)}s (${(d.widths.length*4/1048576).toFixed(0)}MB in RAM)`);
         if (!hadPrevious) {
           if (!videoWidthsData) videoWidthsData = {};
           videoWidthsData[m] = d.widths;
@@ -80,9 +87,10 @@ function initUnpaired() {
         }
       } catch (e) {
         anyError = e;
-        console.error(`Failed to load ${id}/${m} ${variant}:`, e);
+        console.error(`[widths] FAILED ${id}/${m} ${variant} after ${((performance.now()-ts)/1000).toFixed(1)}s:`, e);
       }
     }));
+    console.log(`[widths] done ${id} ${variant} in ${((performance.now()-t0)/1000).toFixed(1)}s (${done}/${meta.models.length} models)`);
     if (request !== videoRequest || videoWidthsLoading !== cacheKey) {
       if (videoWidthsLoading === cacheKey) videoWidthsLoading = null;
       return;
@@ -437,7 +445,9 @@ function initUnpaired() {
       video.onloadeddata = () => {
         if (request !== videoRequest) return;
         play.disabled = slider.disabled = false;
-        videoStatus.textContent = "";
+        // Only clear status if widths finished loading too; otherwise leave
+        // the "Loading uncertainty maps…" message visible.
+        if (!videoWidthsLoading) videoStatus.textContent = "";
         draw(0);
       };
       video.onseeked = () => draw(video.currentTime);
