@@ -180,6 +180,20 @@ function displayMap(model, kind, ex, blurEl) {
   return model.smoothed[cacheKey][wk] = arr;
 }
 
+// Each scene, model, and blur setting has its own cached error map.
+const metricsByErrorMap = new WeakMap();
+function uncertaintyMetrics(model, ex, blurEl) {
+  const error = displayMap(model, "error", ex, blurEl);
+  if (!metricsByErrorMap.has(error)) {
+    const width = displayMap(model, "absoluteWidth", ex, blurEl);
+    metricsByErrorMap.set(error, {
+      spearman: spearmanCorr(error, width),
+      ause: computeAUSE(error, width),
+    });
+  }
+  return metricsByErrorMap.get(error);
+}
+
 function paint(canvas, kind, model, pctx, scale = 1) {
   const ex = pctx?.ex ?? example;
   const blurEl = pctx?.blurEl ?? null;
@@ -318,13 +332,12 @@ function renderExample() {
       const mean = widths.reduce((sum, width) => sum + width, 0) / widths.length;
       widthLabel = `<small class="mean-width" title="Mean width across all pixels and RGB channels">Mean width ${mean.toFixed(4)}</small>`;
       const { ssim, psnr, lpips } = data.scenes[index].metrics[method];
-      m._spearman ??= spearmanCorr(rawMap(m, "error"), rawMap(m, "absoluteWidth"));
-      m._ause ??= computeAUSE(rawMap(m, "error"), rawMap(m, "absoluteWidth"));
+      const { spearman, ause } = uncertaintyMetrics(m, example, $("#blur"));
       widthLabel += `<small class="mean-width">SSIM ${ssim.toFixed(4)}</small>` +
         `<small class="mean-width">PSNR ${psnr.toFixed(2)} dB</small>` +
         `<small class="mean-width">LPIPS ${lpips.toFixed(4)}</small>` +
-        `<small class="mean-width metric-gap">Spearman ${m._spearman.toFixed(4)}</small>` +
-        `<small class="mean-width">AUSE ${m._ause.toFixed(4)}</small>`;
+        `<small class="mean-width metric-gap">Spearman ${spearman.toFixed(4)}</small>` +
+        `<small class="mean-width">AUSE ${ause.toFixed(4)}</small>`;
     }
     const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
     if (!m) {
@@ -452,7 +465,7 @@ function initVideoLayout() {
     $("#random").onclick = () => { index = Math.floor(Math.random() * data.scenes.length); $("#example").value = index; loadExample(); };
     $("#channel").onchange = renderPixel;
     $("#pixelInspector").ontoggle = drawImages;
-    $("#blur").onchange = () => { if (example) drawImages(); };
+    $("#blur").onchange = () => { if (example) renderExample(); };
     $("#showBounds").onclick = () => { const on = $("#matrix").classList.toggle("show-bounds"); $("#showBounds").setAttribute("aria-expanded", on); $("#showBounds").textContent = on ? "Hide bounds" : "Show bounds"; };
 
     function rememberTab(key, value) {
@@ -514,7 +527,7 @@ function initVideoLayout() {
       if (example) drawImages();
     });
     document.getElementById("medianFilter")?.addEventListener("change", () => {
-      if (example) drawImages();
+      if (example) renderExample();
     });
     document.getElementById("individualScale")?.addEventListener("change", () => {
       if (example) drawImages();

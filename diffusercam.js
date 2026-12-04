@@ -120,10 +120,9 @@ function dcRenderExample() {
         `<small class="mean-width">SSIM ${metrics.ssim.toFixed(4)}</small>` +
         `<small class="mean-width">PSNR ${metrics.psnr.toFixed(2)} dB</small>` +
         `<small class="mean-width">LPIPS ${metrics.lpips.toFixed(4)}</small>`;
-      m._spearman ??= spearmanCorr(rawMap(m, "error", dcExample), rawMap(m, "absoluteWidth", dcExample));
-      m._ause ??= computeAUSE(rawMap(m, "error", dcExample), rawMap(m, "absoluteWidth", dcExample));
-      widthLabel += `<small class="mean-width metric-gap">Spearman ${m._spearman.toFixed(4)}</small>` +
-        `<small class="mean-width">AUSE ${m._ause.toFixed(4)}</small>`;
+      const { spearman, ause } = uncertaintyMetrics(m, dcExample, DC_CTX.blurEl);
+      widthLabel += `<small class="mean-width metric-gap">Spearman ${spearman.toFixed(4)}</small>` +
+        `<small class="mean-width">AUSE ${ause.toFixed(4)}</small>`;
     }
     const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="dc-indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
     if (!m) {
@@ -206,12 +205,12 @@ async function dcLoadExample() {
     document.getElementById("dc-random").onclick = () => { dcIndex = Math.floor(Math.random() * dcData.scenes.length); dcSel.value = dcIndex; dcLoadExample(); };
     document.getElementById("dc-channel").onchange = dcRenderPixel;
     document.getElementById("dc-pixelInspector").ontoggle = dcDrawImages;
-    document.getElementById("dc-blur").onchange = () => { if (dcExample) dcDrawImages(); };
+    document.getElementById("dc-blur").onchange = () => { if (dcExample) dcRenderExample(); };
     document.getElementById("excludeEnsemble")?.addEventListener("change", () => {
       if (dcExample) dcDrawImages();
     });
     document.getElementById("medianFilter")?.addEventListener("change", () => {
-      if (dcExample) dcDrawImages();
+      if (dcExample) dcRenderExample();
     });
     document.getElementById("individualScale")?.addEventListener("change", () => {
       if (dcExample) dcDrawImages();
