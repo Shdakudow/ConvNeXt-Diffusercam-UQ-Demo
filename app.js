@@ -194,6 +194,30 @@ function uncertaintyMetrics(model, ex, blurEl) {
   return metricsByErrorMap.get(error);
 }
 
+function staticMapColumn(buttonId) {
+  return document.getElementById(buttonId).getAttribute("aria-pressed") === "true"
+    ? ["uncovered", "Uncovered pixels"] : ["width", "Uncertainty"];
+}
+
+function bindUncoveredToggle(buttonId, redraw) {
+  const button = document.getElementById(buttonId);
+  button.onclick = () => {
+    const on = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "Show uncertainty" : "Show uncovered pixels";
+    redraw();
+  };
+}
+
+function pixelOutsideBounds(target, model, pixel, count) {
+  for (let channel = 0; channel < 3; channel++) {
+    const i = channel * count + pixel;
+    const truth = Math.fround(target[i] / 255);
+    if (truth < model.lower[i] || truth > model.upper[i]) return true;
+  }
+  return false;
+}
+
 function paint(canvas, kind, model, pctx, scale = 1) {
   const ex = pctx?.ex ?? example;
   const blurEl = pctx?.blurEl ?? null;
@@ -208,7 +232,7 @@ function paint(canvas, kind, model, pctx, scale = 1) {
   else if (kind === "error" || kind === "width") {
     arr = displayMap(ex.models[model], kind, ex, blurEl);
   }
-  else arr = ex.models[model][kind];
+  else arr = ex.models[model][kind === "uncovered" ? "prediction" : kind];
   const markCrossing = kind === "width" && model === "qutcc" && $("#signedWidth").checked;
   const qModel = ex.models.qutcc;
   const threshold = kind === "width" ? Number(thresholdEl?.value ?? 0) : 0;
@@ -220,6 +244,8 @@ function paint(canvas, kind, model, pctx, scale = 1) {
       if (markCrossing && (qModel.lower[i] > qModel.upper[i] ||
           qModel.lower[N+i] > qModel.upper[N+i] || qModel.lower[2*N+i] > qModel.upper[2*N+i]))
         rgb = [227,32,201];
+    } else if (kind === "uncovered" && !pixelOutsideBounds(ex.target, ex.models[model], i, N)) {
+      rgb = [255, 255, 255];
     } else {
       rgb = [0, 1, 2].map((c) => Math.max(0, Math.min(255,
         arr[c * N + i] * (arr instanceof Uint8Array ? 1 : 255))));
@@ -317,7 +343,7 @@ function drawImages() {
 function renderExample() {
   window.exampleBrowser?.update(index);
   const cols = [
-    ["prediction", "Reconstruction"], ["error", "Absolute error"], ["width", "Uncertainty"],
+    ["prediction", "Reconstruction"], ["error", "Absolute error"], staticMapColumn("uncovered"),
     ["lower", "Lower bound (LB)"], ["upper", "Upper bound (UB)"],
   ];
   const isBound = (kind) => kind === "lower" || kind === "upper";
@@ -466,6 +492,7 @@ function initVideoLayout() {
     $("#channel").onchange = renderPixel;
     $("#pixelInspector").ontoggle = drawImages;
     $("#blur").onchange = () => { if (example) renderExample(); };
+    bindUncoveredToggle("uncovered", () => { if (example) renderExample(); });
     $("#showBounds").onclick = () => { const on = $("#matrix").classList.toggle("show-bounds"); $("#showBounds").setAttribute("aria-expanded", on); $("#showBounds").textContent = on ? "Hide bounds" : "Show bounds"; };
 
     function rememberTab(key, value) {

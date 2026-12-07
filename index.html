@@ -10,8 +10,8 @@
 <script src="heatmap-pixels.js"></script>
 <script src="example-browser.js"></script>
 <script defer src="unpaired.js?v=space-key"></script>
-<script defer src="app.js?v=space-key"></script>
-<script defer src="diffusercam.js"></script>
+<script defer src="app.js?v=uncovered"></script>
+<script defer src="diffusercam.js?v=uncovered"></script>
 </head>
 <body>
 <header>
@@ -67,6 +67,7 @@
     </div>
     <label>Blur σ <select id="blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option></select></label>
     <label>Threshold <select id="widthThreshold"><option value="0">None</option><option value="0.15">&gt; 15%</option><option value="0.25">&gt; 25%</option><option value="0.4">&gt; 40%</option><option value="0.5">&gt; 50%</option></select></label>
+    <button id="uncovered" class="bounds-toggle" aria-controls="matrix" aria-pressed="false" title="Show the reconstruction wherever any RGB channel of the ground truth falls outside its bounds. Covered pixels appear white.">Show uncovered pixels</button>
     <button id="showBounds" class="bounds-toggle" aria-controls="matrix" aria-expanded="false">Show bounds</button>
   </div>
   <div class="matrix-scroll"><div id="matrix" class="matrix"></div></div>
@@ -179,6 +180,7 @@
     </div>
     <label>Blur σ <select id="dc-blur"><option value="0">0 px (no blur)</option><option value="1" selected>1 px</option><option value="1.5">1.5 px</option><option value="2">2 px</option><option value="2.5">2.5 px</option><option value="3">3 px</option><option value="3.5">3.5 px</option><option value="4">4 px</option><option value="4.5">4.5 px</option><option value="5">5 px</option></select></label>
     <label>Threshold <select id="dc-threshold"><option value="0">None</option><option value="0.15">&gt; 15%</option><option value="0.25">&gt; 25%</option><option value="0.4">&gt; 40%</option><option value="0.5">&gt; 50%</option></select></label>
+    <button id="dc-uncovered" class="bounds-toggle" aria-controls="dc-matrix" aria-pressed="false" title="Show the reconstruction wherever any RGB channel of the ground truth falls outside its bounds. Covered pixels appear white.">Show uncovered pixels</button>
     <button id="dc-showBounds" class="bounds-toggle" aria-controls="dc-matrix" aria-expanded="false">Show bounds</button>
   </div>
   <div class="matrix-scroll"><div id="dc-matrix" class="matrix"></div></div>

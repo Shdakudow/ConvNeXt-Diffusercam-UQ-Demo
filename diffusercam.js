@@ -101,7 +101,7 @@ function dcRenderPixel() {
 
 function dcRenderExample() {
   const cols = [
-    ["prediction", "Reconstruction"], ["error", "Absolute error"], ["width", "Uncertainty"],
+    ["prediction", "Reconstruction"], ["error", "Absolute error"], staticMapColumn("dc-uncovered"),
     ["lower", "Lower bound (LB)"], ["upper", "Upper bound (UB)"],
   ];
   const isBound = (kind) => kind === "lower" || kind === "upper";
@@ -218,6 +218,7 @@ async function dcLoadExample() {
     document.getElementById("dc-threshold")?.addEventListener("change", () => {
       if (dcExample) dcDrawImages();
     });
+    bindUncoveredToggle("dc-uncovered", () => { if (dcExample) dcRenderExample(); });
     document.getElementById("dc-showBounds").onclick = () => {
       const on = document.getElementById("dc-matrix").classList.toggle("show-bounds");
       document.getElementById("dc-showBounds").setAttribute("aria-expanded", on);
