@@ -1,7 +1,7 @@
 "use strict";
 const METHODS = ["qutcc", "im2im", "deepensemble", "mcdropout"],
-  NAMES = { qutcc: "QUTCC", im2im: "Im2im", deepensemble: "Deep ensemble", mcdropout: "MC dropout" },
-  COLORS = { qutcc: "#63dbce", im2im: "#f2b76a", deepensemble: "#a78bfa", mcdropout: "#f87171" };
+  NAMES = { dps_lm: "DPS-LM", qutcc: "QUTCC", im2im: "Im2im", deepensemble: "Deep ensemble", mcdropout: "MC dropout" },
+  COLORS = { dps_lm: "#a8cf80", qutcc: "#63dbce", im2im: "#f2b76a", deepensemble: "#a78bfa", mcdropout: "#f87171" };
 const $ = (s) => document.querySelector(s);
 let data, assets, index = 0, example = null, busy = false,
   point = { x: 240, y: 135 }, requestSerial = 0;
@@ -93,7 +93,13 @@ function spearmanCorr(a, b) {
   const rank = arr => {
     const idx = Array.from({length: n}, (_, i) => i).sort((x, y) => arr[x] - arr[y]);
     const r = new Float32Array(n);
-    for (let i = 0; i < n; i++) r[idx[i]] = i;
+    for (let i = 0; i < n;) {
+      let end = i + 1;
+      while (end < n && arr[idx[end]] === arr[idx[i]]) end++;
+      const averageRank = (i + end - 1) / 2;
+      for (let j = i; j < end; j++) r[idx[j]] = averageRank;
+      i = end;
+    }
     return r;
   };
   const rA = rank(a), rB = rank(b), m = (n - 1) / 2;
@@ -282,7 +288,7 @@ function renderPixel() {
   $("#pixelTruth").textContent =
     `Ground truth: ${target.toFixed(6)} · ${ch === "rgb" ? "RGB average" : ["Red", "Green", "Blue"][Number(ch)]}`;
   $("#pixelSpread").textContent = "MC dropout SD across 50 passes (RGB mean): " + example.models.mcdropout.spread[p].toFixed(6);
-  $("#pixelRows").innerHTML = METHODS.map((method) => {
+  $("#pixelRows").innerHTML = Object.keys(example.models).map((method) => {
     const m = example.models[method];
     if (!m) return `<tr><td>${NAMES[method]}</td><td colspan="5">Inference pending</td></tr>`;
     const pred = read(m.prediction), lo = read(m.lower), hi = read(m.upper);
@@ -305,7 +311,7 @@ function mirflickrScale() {
   const arrMax = arr => arr.reduce((m, v) => v > m ? v : m, 0);
   const exclude = document.getElementById("excludeEnsemble")?.checked;
   let s = 1e-9;
-  for (const method of METHODS) {
+  for (const method of Object.keys(example.models)) {
     if (exclude && method === "deepensemble") continue;
     const m = example?.models[method];
     if (!m) continue;
@@ -324,10 +330,10 @@ function drawImages() {
   if (wEl) wEl.textContent = indiv ? "per-model" : sharedScale.toFixed(3);
   paint($("#measurement"), "measurement");
   paint($("#target"), "target");
-  const scales = indiv ? Object.fromEntries(METHODS.map(m => [m, methodScale(m)])) : null;
+  const scales = indiv ? Object.fromEntries(Object.keys(example.models).map(m => [m, methodScale(m)])) : null;
   for (const c of document.querySelectorAll("#matrix canvas"))
     paint(c, c.dataset.kind, c.dataset.method, null, indiv ? scales[c.dataset.method] : sharedScale);
-  for (const method of METHODS) {
+  for (const method of Object.keys(example.models)) {
     const barEl = document.getElementById(`indiv-scale-${method}`);
     if (!barEl) continue;
     if (indiv && example?.models[method]) {
@@ -350,14 +356,18 @@ function renderExample() {
   let html = `<div class="method-row col-headers"><div class="method-label"></div>` +
     cols.map(([kind, label]) => `<div class="${isBound(kind) ? "bound-image" : ""}">${label}</div>`).join("") +
     `</div>`;
-  for (const method of METHODS) {
+  for (const method of Object.keys(example.models)) {
     const m = example.models[method];
     let widthLabel = "";
     if (m) {
       const widths = rawMap(m, "width");
       const mean = widths.reduce((sum, width) => sum + width, 0) / widths.length;
       widthLabel = `<small class="mean-width" title="Mean width across all pixels and RGB channels">Mean width ${mean.toFixed(4)}</small>`;
-      const { ssim, psnr, lpips } = data.scenes[index].metrics[method];
+      const { ssim, psnr, lpips, coverage } = data.scenes[index].metrics[method];
+      if (method === "dps_lm") {
+        widthLabel = '<small class="mean-width">100 draws · nominal 90%</small>' + widthLabel +
+          `<small class="mean-width">Coverage ${(100 * coverage).toFixed(1)}%</small>`;
+      }
       const { spearman, ause } = uncertaintyMetrics(m, example, $("#blur"));
       widthLabel += `<small class="mean-width">SSIM ${ssim.toFixed(4)}</small>` +
         `<small class="mean-width">PSNR ${psnr.toFixed(2)} dB</small>` +
@@ -389,7 +399,8 @@ async function loadExample() {
   try {
     let item = CACHE.get(key);
     if (!item) {
-      const loaded = await Promise.all(METHODS.map((m) =>
+      const methods = data.scenes[index].metrics.dps_lm ? [...METHODS, "dps_lm"] : METHODS;
+      const loaded = await Promise.all(methods.map((m) =>
         unpack(`${assets.base}/${m}/example_${String(index).padStart(2, "0")}.bin.gz${exportVersion[m] ?? ""}`)));
       for (let i = 1; i < loaded.length; i++)
         if (String(loaded[i].id) !== String(loaded[0].id) || loaded[i].prediction.length !== loaded[0].target.length)
@@ -399,7 +410,7 @@ async function loadExample() {
       item = {
         id: loaded[0].id, width: shape[2], height: shape[1],
         measurement: loaded[0].measurement, target: loaded[0].target,
-        models: Object.fromEntries(METHODS.map((m, i) => [m, loaded[i]])),
+        models: Object.fromEntries(methods.map((m, i) => [m, loaded[i]])),
       };
       if (CACHE.size > 5) CACHE.delete(CACHE.keys().next().value);
       CACHE.set(key, item);
