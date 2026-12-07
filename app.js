@@ -6,7 +6,7 @@ const $ = (s) => document.querySelector(s);
 let data, assets, index = 0, example = null, busy = false,
   point = { x: 240, y: 135 }, requestSerial = 0;
 const CACHE = new Map();
-const exportVersion = { mcdropout: "?v=mc-grid-44", deepensemble: "?v=ensemble-grid-49" };
+const exportVersion = { dps_lm: "?v=whole-pixel-90", mcdropout: "?v=mc-grid-44", deepensemble: "?v=ensemble-grid-49" };
 
 function controls(disabled) {
   window.exampleBrowser?.setBusy(disabled);
@@ -363,10 +363,10 @@ function renderExample() {
       const widths = rawMap(m, "width");
       const mean = widths.reduce((sum, width) => sum + width, 0) / widths.length;
       widthLabel = `<small class="mean-width" title="Mean width across all pixels and RGB channels">Mean width ${mean.toFixed(4)}</small>`;
-      const { ssim, psnr, lpips, coverage } = data.scenes[index].metrics[method];
+      const { ssim, psnr, lpips, wholePixelCoverage } = data.scenes[index].metrics[method];
       if (method === "dps_lm") {
-        widthLabel = '<small class="mean-width">100 draws · nominal 90%</small>' + widthLabel +
-          `<small class="mean-width">Coverage ${(100 * coverage).toFixed(1)}%</small>`;
+        widthLabel = '<small class="mean-width">100 draws · fit on this image</small>' + widthLabel +
+          `<small class="mean-width" title="All three RGB values inside their bounds">Whole-pixel coverage ${(100 * wholePixelCoverage).toFixed(2)}%</small>`;
       }
       const { spearman, ause } = uncertaintyMetrics(m, example, $("#blur"));
       widthLabel += `<small class="mean-width">SSIM ${ssim.toFixed(4)}</small>` +
