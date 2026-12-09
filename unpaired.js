@@ -333,7 +333,7 @@ function initUnpaired() {
       if (rawItem) {
         renderRawStills(rawItem);
       } else {
-        const folder = base + "/stills/" + name + "/";
+        const folder = "https://raw.githubusercontent.com/Shdakudow/ConvRML-Uncertainty-Demo/71fe482b67afb0c047e19971181578fb932e42ca/mirflickr-demo/exports/unpaired/stills/" + name + "/";
         const availSigmas = [0, 1, 1.5, 2, 2.5];
         const sigmaVal = Number(pictSigma.value);
         const effSigma = availSigmas.reduce((p, c) =>
@@ -345,6 +345,7 @@ function initUnpaired() {
           const key = kind === "width" ? prefix + effSigma : kind;
           const modelFolder = method === "deepensemble" ? "ensemble" : method;
           const image = new Image();
+          image.crossOrigin = "anonymous";
           image.src = folder + (method ? modelFolder + "/" + key + ".png" : "input.png");
           await image.decode();
           return image;
