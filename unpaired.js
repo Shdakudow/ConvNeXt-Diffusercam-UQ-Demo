@@ -5,7 +5,7 @@ function initUnpaired() {
   // Video width arrays (~30-60 MB each, 40 total) live on a separate `data`
   // branch and are fetched via raw.githubusercontent.com (sets CORS headers;
   // Release-asset URLs do not). The branch isn't served by Pages.
-  const videoWidthsBase = "https://raw.githubusercontent.com/Shdakudow/ConvNeXt-Diffusercam-UQ-Demo/data";
+  const videoWidthsBase = "https://raw.githubusercontent.com/Shdakudow/ConvNeXt-Diffusercam-UQ-Demo/4163f0d9e032d32cdfdbe34ec7c5252833e9db14";
   const pictures = document.querySelector("#wgt-pictures");
   const videos = document.querySelector("#wgt-video");
   const capture = pictures.querySelector("#capture-select");
@@ -193,7 +193,7 @@ function initUnpaired() {
   }
 
   async function manifest(name) {
-    const response = await fetch(base + "/" + name + ".json?v=q-width-1");
+    const response = await fetch(base + "/" + name + ".json?v=mse-ensemble-47");
     if (!response.ok) throw Error("Could not load " + name);
     return response.json();
   }
@@ -249,7 +249,7 @@ function initUnpaired() {
     if (stillsRawCache.has(name)) return stillsRawCache.get(name);
     try {
       const loaded = await Promise.all(stills.models.map(m =>
-        unpack(`${base}/stills/${name}/${m}.bin.gz`)
+        unpack(`${base}/stills/${name}/${m}.bin.gz${exportVersion[m] ?? ""}`)
       ));
       const shape = loaded[0].arrays.find(d => d.name === "lower").shape;
       // measurement is only in im2im.bin.gz; find it
@@ -490,7 +490,7 @@ function initUnpaired() {
       slider.max = meta.names.length - 1;
       slider.oninput = () => { video.pause(); video.currentTime = (Number(slider.value) + 0.25) / meta.fps; };
       video.preload = "auto";
-      video.src = base + "/" + id + ".mp4?v=q-width-1";
+      video.src = base + "/" + id + ".mp4?v=mse-ensemble-47";
     } catch {
       if (request === videoRequest) videoStatus.textContent = "Could not load sequence.";
     }

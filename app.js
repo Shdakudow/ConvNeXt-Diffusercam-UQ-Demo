@@ -2,11 +2,12 @@
 const METHODS = ["qutcc", "im2im", "deepensemble", "mcdropout"],
   NAMES = { dps_lm: "DPS-LM", qutcc: "QUTCC", im2im: "Im2im", deepensemble: "Deep ensemble", mcdropout: "MC dropout" },
   COLORS = { dps_lm: "#a8cf80", qutcc: "#63dbce", im2im: "#f2b76a", deepensemble: "#a78bfa", mcdropout: "#f87171" };
+const MIR_NAMES = { ...NAMES, deepensemble: "MSE ensemble" };
 const $ = (s) => document.querySelector(s);
 let data, assets, index = 0, example = null, busy = false,
   point = { x: 240, y: 135 }, requestSerial = 0;
 const CACHE = new Map();
-const exportVersion = { dps_lm: "?v=whole-pixel-90", mcdropout: "?v=mc-grid-44", deepensemble: "?v=ensemble-grid-49" };
+const exportVersion = { dps_lm: "?v=whole-pixel-90", mcdropout: "?v=mc-grid-44", deepensemble: "?v=mse-ensemble-47" };
 
 function controls(disabled) {
   window.exampleBrowser?.setBusy(disabled);
@@ -290,13 +291,13 @@ function renderPixel() {
   $("#pixelSpread").textContent = "MC dropout SD across 50 passes (RGB mean): " + example.models.mcdropout.spread[p].toFixed(6);
   $("#pixelRows").innerHTML = Object.keys(example.models).map((method) => {
     const m = example.models[method];
-    if (!m) return `<tr><td>${NAMES[method]}</td><td colspan="5">Inference pending</td></tr>`;
+    if (!m) return `<tr><td>${MIR_NAMES[method]}</td><td colspan="5">Inference pending</td></tr>`;
     const pred = read(m.prediction), lo = read(m.lower), hi = read(m.upper);
     const err = channels.reduce((s, c) => s + Math.abs(example.target[c * N + p] / 255 - m.prediction[c * N + p]), 0) / channels.length;
     const width = method === "qutcc" && !$("#signedWidth").checked
       ? channels.reduce((sum, c) => sum + Math.abs(m.upper[c*N+p] - m.lower[c*N+p]), 0) / channels.length
       : hi - lo;
-    return `<tr><td>${NAMES[method]}</td>${[pred, lo, hi, err, width].map((v) => `<td>${v.toFixed(6)}</td>`).join("")}</tr>`;
+    return `<tr><td>${MIR_NAMES[method]}</td>${[pred, lo, hi, err, width].map((v) => `<td>${v.toFixed(6)}</td>`).join("")}</tr>`;
   }).join("");
 }
 
@@ -375,14 +376,14 @@ function renderExample() {
         `<small class="mean-width metric-gap">Spearman ${spearman.toFixed(4)}</small>` +
         `<small class="mean-width">AUSE ${ause.toFixed(4)}</small>`;
     }
-    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
+    const nameDiv = `<div class="method-label" style="color:${COLORS[method]}">${MIR_NAMES[method]}${widthLabel}<div class="map-key indiv-scale-bar" id="indiv-scale-${method}" style="display:none"><span class="gradient" style="width:50px" aria-hidden="true"></span><span class="scale-tick indiv-scale-val">…</span></div></div>`;
     if (!m) {
       html += `<div class="method-row">${nameDiv}<p class="pending-method">Inference pending.</p></div>`;
       continue;
     }
     const figures = cols.map(([kind, label]) => {
       const dropoutBound = method === "mcdropout" && isBound(kind);
-      return `<figure class="${isBound(kind) ? "bound-image" : ""}"><figcaption class="panel-title${dropoutBound ? " dropout-bound" : ""}">${label}</figcaption><canvas class="image" aria-label="${NAMES[method]} ${label}" data-kind="${kind}" data-method="${method}"></canvas></figure>`;
+      return `<figure class="${isBound(kind) ? "bound-image" : ""}"><figcaption class="panel-title${dropoutBound ? " dropout-bound" : ""}">${label}</figcaption><canvas class="image" aria-label="${MIR_NAMES[method]} ${label}" data-kind="${kind}" data-method="${method}"></canvas></figure>`;
     }).join("");
     html += `<div class="method-row">${nameDiv}${figures}</div>`;
   }
@@ -438,7 +439,7 @@ function initWGTPictures() {
     `<div class="wgt-row">${pair.map(method => `
       <div class="wgt-method">
         <div class="wgt-method-header">
-          <span class="wgt-method-name" style="color:${COLORS[method]}">${NAMES[method]}</span>
+          <span class="wgt-method-name" style="color:${COLORS[method]}">${MIR_NAMES[method]}</span>
           <span class="wgt-avg-width">(avg width: N/A)</span>
           <span class="wgt-max-width" style="display:none"></span>
         </div>
@@ -467,7 +468,7 @@ function initVideoLayout() {
       `<div class="wgt-row">${pair.map(method => `
         <div class="wgt-method">
           <div class="wgt-method-header">
-            <span class="wgt-method-name" style="color:${COLORS[method]}">${NAMES[method]}</span>
+            <span class="wgt-method-name" style="color:${COLORS[method]}">${MIR_NAMES[method]}</span>
             <span class="wgt-avg-width">(avg width: N/A)</span>
             <span class="wgt-max-width" style="display:none"></span>
           </div>

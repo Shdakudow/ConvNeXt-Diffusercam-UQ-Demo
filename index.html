@@ -9,8 +9,8 @@
 <link rel="stylesheet" href="example-browser.css">
 <script src="heatmap-pixels.js"></script>
 <script src="example-browser.js"></script>
-<script defer src="unpaired.js?v=space-key"></script>
-<script defer src="app.js?v=dps-whole-pixel"></script>
+<script defer src="unpaired.js?v=mse-ensemble-47"></script>
+<script defer src="app.js?v=mse-ensemble-47"></script>
 <script defer src="diffusercam.js?v=uncovered"></script>
 </head>
 <body>
@@ -71,7 +71,7 @@
     <button id="showBounds" class="bounds-toggle" aria-controls="matrix" aria-expanded="false">Show bounds</button>
   </div>
   <div class="matrix-scroll"><div id="matrix" class="matrix"></div></div>
-  <p class="hint">Deep ensemble bounds use the calibrated multiplier 0.890891. MC dropout bounds are the mean ± (3.001501 × 1.645 × SD) across 50 predictions per RGB channel. Click a pixel to inspect its unsmoothed values. <span class="badge">Display: clipped [0,1]</span></p>
+  <p class="hint">MSE ensemble bounds use the mean of ten predictions ± 2.801401 × 1.645 × their pixelwise standard deviation. MC dropout bounds are the mean ± (3.001501 × 1.645 × SD) across 50 predictions per RGB channel. Click a pixel to inspect its unsmoothed values. <span class="badge">Display: clipped [0,1]</span></p>
 
   <details id="pixelInspector">
     <summary>Inspect a pixel</summary>
