@@ -66,8 +66,10 @@ function initUnpaired() {
         videoWidthsData = freshData;
         updateVideoScale();
         redrawVideo?.();
-        if (!videoStatus.textContent.startsWith("Loading sequence"))
-          videoStatus.textContent = "";
+        if (player?.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+          videoStatus.textContent = Object.keys(freshData).length === meta.models.length
+            ? "" : "Uncertainty maps partially loaded.";
+        }
       }
     } catch (e) {
       console.error(`[widths] prefetch error ${id}`, e);
