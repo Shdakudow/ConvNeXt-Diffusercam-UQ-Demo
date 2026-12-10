@@ -107,7 +107,6 @@ function dcRenderExample() {
     ["lower", "Lower bound (LB)"], ["upper", "Upper bound (UB)"],
   ];
   const isBound = (kind) => kind === "lower" || kind === "upper";
-  let dpsColumn = "";
   let html = `<div class="method-row col-headers"><div class="method-label"></div>` +
     cols.map(([kind, label]) => `<div class="${isBound(kind) ? "bound-image" : ""}">${label}</div>`).join("") +
     `</div>`;
@@ -140,15 +139,9 @@ function dcRenderExample() {
       const dropoutBound = method === "mcdropout" && isBound(kind);
       return `<figure class="${isBound(kind) ? "bound-image" : ""}"><figcaption class="panel-title${dropoutBound ? " dropout-bound" : ""}">${label}</figcaption><canvas class="image" aria-label="${DC_NAMES[method]} ${label}" data-kind="${kind}" data-method="${method}"></canvas></figure>`;
     }).join("");
-    if (method === "dps_lm") {
-      dpsColumn = `<aside class="dc-dps-column" aria-label="DPS-LM results">${nameDiv}${figures}</aside>`;
-    } else {
-      html += `<div class="method-row">${nameDiv}${figures}</div>`;
-    }
+    html += `<div class="method-row">${nameDiv}${figures}</div>`;
   }
-  document.getElementById("dc-matrix").innerHTML = dpsColumn
-    ? `<div class="dc-bridge-comparison"><div class="dc-baselines">${html}</div>${dpsColumn}</div>`
-    : html;
+  document.getElementById("dc-matrix").innerHTML = html;
   dcDrawImages();
   document.getElementById("dc-status").textContent =
     `${dcIndex + 1} / ${dcData.scenes.length} · ${dcExample.id} · Im2im SSIM ${dcData.scenes[dcIndex].ssim.toFixed(3)}`;
