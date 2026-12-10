@@ -267,6 +267,18 @@
           "ssim": 0.875900149345398,
           "psnr": 31.16507339477539,
           "lpips": 0.23494528234004974
+        },
+        "dps_lm": {
+          "ssim": 0.4119817316532135,
+          "psnr": 19.83380126953125,
+          "lpips": 0.6067619323730469,
+          "rgbValueCoverage": 0.9198125,
+          "wholePixelCoverage": 0.9001736111111112,
+          "mean_interval_width": 0.41645925051210186,
+          "mean_absolute_error": 0.07134514238779825,
+          "draws": 100,
+          "calibration": "same-scene empirical whole-pixel coverage",
+          "widthScale": 5.002501487731934
         }
       }
     },
@@ -576,5 +588,6 @@
     "original_count": 4,
     "additional_random_test_images": 16,
     "seed": 777
-  }
+  },
+  "default_scene": "img_23243"
 }
